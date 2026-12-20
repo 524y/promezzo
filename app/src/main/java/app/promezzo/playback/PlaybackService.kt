@@ -44,10 +44,14 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-        session = MediaSession.Builder(this, GainResettingPlayer(player, DspController.chain))
+        val sessionPlayer = GainResettingPlayer(player, DspController.chain, scope)
+        session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(Callback())
             .build()
-        curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also { it.start() }
+        curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
+            it.start()
+            sessionPlayer.curveCoordinator = it
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

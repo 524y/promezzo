@@ -24,9 +24,9 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     @Volatile
     var enabled: Boolean = enabled
 
-    /** 曲（mediaId）ごとのゲイン曲線（100 ms ごとの dB）。 */
+    /** 曲（mediaId）ごとのゲイン曲線。 */
     @Volatile
-    var curves: Map<String, FloatArray> = emptyMap()
+    var curves: Map<String, GainCurve> = emptyMap()
 
     @Volatile
     private var gainResetRequested = false
@@ -42,6 +42,15 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     /** 実際にかけているゲイン（dB）。表示用。 */
     @Volatile
     var appliedGainDb: Double = 0.0
+        private set
+
+    /** ゲイン曲線上の位置と長さ（秒）。表示用（再生位置と合っているかの確認に使う）。 */
+    @Volatile
+    var curvePositionSeconds: Double = 0.0
+        private set
+
+    @Volatile
+    var curveLengthSeconds: Double = 0.0
         private set
 
     /** ゲイン曲線を使っているかどうか。表示用。 */
@@ -158,6 +167,8 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         }
         appliedGainDb = 20 * log10(g.toDouble().coerceAtLeast(1e-6))
         usingCurve = curveMix >= 0.5f
+        curvePositionSeconds = curveGain.positionSeconds
+        curveLengthSeconds = curveGain.lengthSeconds
     }
 
     /** [dry] をリミッターの遅延と同じだけ遅らせる。 */

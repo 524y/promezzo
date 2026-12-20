@@ -14,7 +14,8 @@ import java.io.OutputStream
 object LoudnessProfileCodec {
 
     private const val MAGIC = 0x504D5A4C // "PMZL"
-    private const val VERSION = 1
+    // 2：解析のデコード形式を修正したので、バージョン 1 の結果は解析し直す
+    private const val VERSION = 2
 
     fun write(out: OutputStream, key: String, energies: FloatArray) {
         val data = DataOutputStream(out.buffered())

@@ -16,3 +16,6 @@ fun formatDb(db: Double): String {
     val rounded = (Math.round(db * 10) / 10.0).let { if (it == 0.0) 0.0 else it }
     return (if (rounded > 0) "+" else "") + String.format(Locale.ROOT, "%.1f dB", rounded)
 }
+
+/** ラウドネスを「-23.4 LUFS」の形式にする。 */
+fun formatLufs(lufs: Double): String = String.format(Locale.ROOT, "%.1f LUFS", lufs)

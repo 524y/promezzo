@@ -334,4 +334,17 @@ private fun DspControls(
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(top = 4.dp),
     )
+    // 事前解析が正しく働いているかを確かめるための表示
+    val details = listOfNotNull(
+        if (meter.usingCurve) {
+            "曲線の位置 ${formatDuration((meter.curvePositionSeconds * 1000).toLong())}" +
+                " / ${formatDuration((meter.curveLengthSeconds * 1000).toLong())}"
+        } else {
+            null
+        },
+        meter.analysisRange?.let { (low, high) -> "解析 弱 ${formatLufs(low)} ・ 強 ${formatLufs(high)}" },
+    )
+    if (details.isNotEmpty()) {
+        Text(details.joinToString(" ・ "), style = MaterialTheme.typography.labelSmall)
+    }
 }

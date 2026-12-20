@@ -15,6 +15,9 @@ package app.promezzo.dsp
  * 3. 上げる速さを [RISE_DB_PER_SECOND] に制限する（前から順に処理）。
  * 4. 下げる速さを [FALL_DB_PER_SECOND] に制限する（後ろから順に処理）。強音の手前から少しずつ下がる。
  * 5. 1 秒の移動平均で角を丸める。
+ *
+ * 解析が途中の曲は、そこで計算を区切る。4 の処理には先の音が必要なので、解析が済んだ部分のうち
+ * 最後の [PARTIAL_MARGIN_BLOCKS] は使わない（その先はリアルタイム AGC を使う）。
  */
 object GainPlanner {
 
@@ -23,27 +26,34 @@ object GainPlanner {
     const val RISE_DB_PER_SECOND = 2.0
     const val FALL_DB_PER_SECOND = 3.0
     const val SMOOTH_BLOCKS = 10
+    const val PARTIAL_MARGIN_BLOCKS = 150
 
     /**
-     * @param tracks 曲ごとのブロックのエネルギー（[LoudnessAnalyzer] の結果）。未解析の曲は null。
-     * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲をはさむ場合、その前後は別々に計算する。
+     * @param tracks 曲ごとの解析結果。未解析の曲は null。
+     * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後は、別々に計算する。
      */
-    fun plan(tracks: List<FloatArray?>, params: AgcParams, accent: AccentHandling): List<FloatArray?> {
-        val result = arrayOfNulls<FloatArray>(tracks.size)
+    fun plan(tracks: List<LoudnessProfile?>, params: AgcParams, accent: AccentHandling): List<GainCurve?> {
+        val result = arrayOfNulls<GainCurve>(tracks.size)
         var start = 0
         while (start < tracks.size) {
             if (tracks[start] == null) {
                 start++
                 continue
             }
+            // 解析済みの曲が続く範囲。解析が途中の曲はその範囲の最後にする
             var end = start
-            while (end < tracks.size && tracks[end] != null) end++
+            while (end < tracks.size && tracks[end] != null) {
+                end++
+                if (!tracks[end - 1]!!.complete) break
+            }
             val run = tracks.subList(start, end).map { it!! }
-            val gains = planContinuous(concat(run), params, accent)
+            val gains = planContinuous(concat(run.map { it.energies }), params, accent)
             var offset = 0
             for ((k, t) in run.withIndex()) {
-                result[start + k] = gains.copyOfRange(offset, offset + t.size)
-                offset += t.size
+                val n = t.energies.size
+                val usable = if (t.complete) n else maxOf(0, n - PARTIAL_MARGIN_BLOCKS)
+                if (usable > 0) result[start + k] = GainCurve(gains.copyOfRange(offset, offset + usable), t.complete)
+                offset += n
             }
             start = end
         }

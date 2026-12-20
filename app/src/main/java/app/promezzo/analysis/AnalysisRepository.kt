@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Process
 import android.util.Log
+import app.promezzo.dsp.LoudnessProfile
 import app.promezzo.dsp.LoudnessProfileCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,8 @@ data class AnalysisTarget(val mediaId: String, val uri: Uri, val cacheKey: Strin
  *
  * 再生サービスと充電中の WorkManager が同じプロセスで使うため、シングルトンにして解析を 1 曲ずつに制限する。
  * 解析は優先度の低いスレッドで行い、再生の処理を妨げないようにする。
+ *
+ * 解析は曲の先頭から進め、途中結果も [loadProfile] で読めるようにする（曲の初めの部分から使えるように）。
  */
 object AnalysisRepository {
 
@@ -46,12 +49,15 @@ object AnalysisRepository {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 128
     }
 
+    /** 解析中の曲の途中結果 */
+    private val partial = HashMap<String, FloatArray>()
+
     /** このプロセスで解析に失敗した曲（何度も解析し直さないため） */
     private val failed = HashSet<String>()
 
     private val _analyzed = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
-    /** 解析が終わった曲の mediaId */
+    /** 解析が終わった、または途中結果が増えた曲の mediaId */
     val analyzed: SharedFlow<String> = _analyzed.asSharedFlow()
 
     @Synchronized
@@ -74,6 +80,12 @@ object AnalysisRepository {
         return result
     }
 
+    /** 解析が終わった結果、なければ途中結果を読む。どちらもなければ null。 */
+    suspend fun loadProfile(target: AnalysisTarget): LoudnessProfile? {
+        load(target)?.let { return LoudnessProfile(it, complete = true) }
+        return synchronized(partial) { partial[memoryKey(target)] }?.let { LoudnessProfile(it, complete = false) }
+    }
+
     /** 未解析なら解析して保存する。解析済みならそれを返す。失敗したら null。 */
     suspend fun analyze(target: AnalysisTarget): FloatArray? {
         load(target)?.let { return it }
@@ -82,7 +94,12 @@ object AnalysisRepository {
             load(target)?.let { return@withLock it }
             if (synchronized(failed) { memoryKey(target) in failed }) return@withLock null
             try {
-                val energies = withContext(analysisDispatcher) { TrackDecoder(appContext).analyze(target.uri) }
+                val energies = withContext(analysisDispatcher) {
+                    TrackDecoder(appContext).analyze(target.uri) { snapshot ->
+                        synchronized(partial) { partial[memoryKey(target)] = snapshot }
+                        _analyzed.tryEmit(target.mediaId)
+                    }
+                }
                 withContext(Dispatchers.IO) {
                     val f = file(target)
                     val tmp = File(dir, "${target.mediaId}.tmp")
@@ -90,6 +107,7 @@ object AnalysisRepository {
                     tmp.renameTo(f)
                 }
                 synchronized(memory) { memory[memoryKey(target)] = energies }
+                synchronized(partial) { partial.remove(memoryKey(target)) }
                 _analyzed.tryEmit(target.mediaId)
                 energies
             } catch (e: CancellationException) {

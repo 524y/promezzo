@@ -12,7 +12,13 @@ import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Track
 import app.promezzo.library.LibraryGrouping
 import app.promezzo.library.MediaStoreScanner
+import android.net.Uri
+import app.promezzo.analysis.AnalysisRepository
+import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.analysis.AnalysisWorker
+import app.promezzo.dsp.LoudnessStats
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
 import app.promezzo.playback.DspController
@@ -56,6 +62,11 @@ data class DspMeter(
     val limiterGainDb: Double = 0.0,
     /** 事前解析のゲイン曲線を使っているか（false ならリアルタイム AGC） */
     val usingCurve: Boolean = false,
+    /** ゲイン曲線上の位置と長さ（秒）。再生位置と合っているかの確認用 */
+    val curvePositionSeconds: Double = 0.0,
+    val curveLengthSeconds: Double = 0.0,
+    /** 再生中の曲の解析結果の要約（弱い部分と強い部分のラウドネス）。未解析なら null */
+    val analysisRange: Pair<Double, Double>? = null,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         DspController.init(application)
+        AnalysisRepository.init(application)
         viewModelScope.launch {
             val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
             val c = MediaController.Builder(application, token).buildAsync().await()
@@ -96,7 +108,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (c.isPlaying) {
                     publish(c)
                     val chain = DspController.chain
-                    _dspMeter.value = DspMeter(chain.appliedGainDb, chain.limiterGainDb, chain.usingCurve)
+                    _dspMeter.value = DspMeter(
+                        gainDb = chain.appliedGainDb,
+                        limiterGainDb = chain.limiterGainDb,
+                        usingCurve = chain.usingCurve,
+                        curvePositionSeconds = chain.curvePositionSeconds,
+                        curveLengthSeconds = chain.curveLengthSeconds,
+                        analysisRange = analysisRange(c.currentMediaItem?.mediaId),
+                    )
                 }
             }
         }
@@ -129,6 +148,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun next() = controller?.seekToNextMediaItem()
     fun previous() = controller?.seekToPrevious()
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+
+    private var rangeCache: Pair<String, Pair<Double, Double>?>? = null
+
+    /** 再生中の曲の解析結果の要約。曲ごとに一度だけ計算する（解析中は毎回計算し直す）。 */
+    private suspend fun analysisRange(mediaId: String?): Pair<Double, Double>? {
+        val track = mediaId?.let { tracksById[it] } ?: return null
+        rangeCache?.let { (id, range) -> if (id == mediaId && range != null) return range }
+        val target = AnalysisTarget(mediaId, Uri.parse(track.uri), track.cacheKey)
+        val profile = AnalysisRepository.loadProfile(target) ?: return null
+        val range = withContext(Dispatchers.Default) { LoudnessStats.range(profile.energies) }
+        rangeCache = mediaId to (if (profile.complete) range else null)
+        return range
+    }
 
     fun setPreset(preset: Preset) =
         DspController.update(getApplication(), dspSettings.value.copy(preset = preset))

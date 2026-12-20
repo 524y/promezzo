@@ -13,12 +13,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
 import java.nio.ByteOrder
+import kotlin.math.pow
 
 /** 曲を最後までデコードして、[LoudnessAnalyzer] で解析する。 */
 class TrackDecoder(private val context: Context) {
 
-    /** @return ブロックごとのエネルギー。音声トラックがない場合などは [IOException]。 */
-    suspend fun analyze(uri: Uri): FloatArray {
+    /**
+     * @param onProgress 解析の途中結果（先頭からのブロックのエネルギー）。[PROGRESS_BLOCKS] ごとに呼ばれる。
+     * @return ブロックごとのエネルギー。音声トラックがない場合などは [IOException]。
+     */
+    suspend fun analyze(uri: Uri, onProgress: (FloatArray) -> Unit = {}): FloatArray {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -31,28 +35,19 @@ class TrackDecoder(private val context: Context) {
             val mime = format.getString(MediaFormat.KEY_MIME)!!
             val decoder = MediaCodec.createDecoderByType(mime)
             codec = decoder
-            // 解像度を保つため float の出力を頼む（対応しないデコーダーは 16bit で出力する）
-            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
-            try {
-                decoder.configure(format, null, null, 0)
-            } catch (e: IllegalArgumentException) {
-                decoder.reset()
-                format.removeKey(MediaFormat.KEY_PCM_ENCODING)
-                decoder.configure(format, null, null, 0)
-            } catch (e: MediaCodec.CodecException) {
-                decoder.reset()
-                format.removeKey(MediaFormat.KEY_PCM_ENCODING)
-                decoder.configure(format, null, null, 0)
-            }
+            // 出力形式は指定しない。KEY_PCM_ENCODING を指定しない場合、デコーダーは 16bit で出力するか、
+            // 別の形式なら出力形式に明記する。ラウドネスの測定には 16bit で十分な精度がある
+            decoder.configure(format, null, null, 0)
             decoder.start()
-            return decode(extractor, decoder)
+            return decode(extractor, decoder, onProgress)
         } finally {
             codec?.release()
             extractor.release()
         }
     }
 
-    private suspend fun decode(extractor: MediaExtractor, codec: MediaCodec): FloatArray {
+    private suspend fun decode(extractor: MediaExtractor, codec: MediaCodec, onProgress: (FloatArray) -> Unit): FloatArray {
+        var nextProgress = PROGRESS_BLOCKS
         val info = MediaCodec.BufferInfo()
         var analyzer: LoudnessAnalyzer? = null
         var sampleFormat = SampleFormat.S16
@@ -97,11 +92,26 @@ class TrackDecoder(private val context: Context) {
                 if (samples.size < count) samples = FloatArray(count)
                 PcmDecoder.decode(buffer, sampleFormat, ByteOrder.LITTLE_ENDIAN, samples)
                 analyzer.feed(samples, count / channels)
+                if (analyzer.blocksAnalyzed >= nextProgress) {
+                    onProgress(analyzer.snapshot())
+                    nextProgress += PROGRESS_BLOCKS
+                }
             }
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        return analyzer?.finish() ?: FloatArray(0)
+        val energies = analyzer?.finish() ?: FloatArray(0)
+        validate(energies)
+        return energies
+    }
+
+    /** 形式の取り違えなどで異常な値になっていないかを調べる。異常なら [IOException]。 */
+    private fun validate(energies: FloatArray) {
+        // +6 LUFS を超えるブロックは、正しくデコードされた音ではありえない
+        val limit = 10.0.pow((6.0 + 0.691) / 10).toFloat()
+        for (e in energies) {
+            if (e.isNaN() || e.isInfinite() || e > limit) throw IOException("解析結果が異常（エネルギー $e）")
+        }
     }
 
     private fun sampleFormatOf(encoding: Int): SampleFormat? = when (encoding) {
@@ -115,5 +125,8 @@ class TrackDecoder(private val context: Context) {
 
     private companion object {
         const val TIMEOUT_US = 10_000L
+
+        /** 途中結果を知らせる間隔（ブロック数）。300 ブロック = 曲の 30 秒分 */
+        const val PROGRESS_BLOCKS = 300
     }
 }

@@ -33,6 +33,12 @@ class LoudnessAnalyzer(sampleRate: Int, private val channelCount: Int) {
         }
     }
 
+    /** ここまでに解析したブロックのエネルギー（端数のブロックは含めない）。 */
+    fun snapshot(): FloatArray = blocks.copyOf(blockCount)
+
+    /** ここまでに解析したブロックの数 */
+    val blocksAnalyzed: Int get() = blockCount
+
     /** 解析を終え、ブロックごとのエネルギーを返す。最後の端数のブロックも、その長さで平均して含める。 */
     fun finish(): FloatArray {
         if (blockPos > 0) addBlock(blockEnergy / blockPos)

@@ -93,7 +93,7 @@ class DspChainTest {
     fun curve_isUsedWhenAvailable_andAgcKeepsMeasuring() {
         val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
         // 曲 "1" には +3 dB の一定のゲイン曲線を用意する
-        chain.curves = mapOf("1" to FloatArray(600) { 3f })
+        chain.curves = mapOf("1" to GainCurve(FloatArray(600) { 3f }, complete = true))
         chain.setPosition("1", 0)
         val input = quiet(30.0)
         val output = input.copyOf()
@@ -110,7 +110,7 @@ class DspChainTest {
     @Test
     fun switchingToTrackWithoutCurve_crossfadesToAgc() {
         val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
-        chain.curves = mapOf("1" to FloatArray(600) { 3f })
+        chain.curves = mapOf("1" to GainCurve(FloatArray(600) { 3f }, complete = true))
         chain.setPosition("1", 0)
         processInChunks(chain, quiet(30.0), 2)
         // ギャップレスで曲線のない曲 "2" へ（flush なし）
@@ -126,10 +126,25 @@ class DspChainTest {
     fun seek_snapsToCurveImmediately() {
         val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
         processInChunks(chain, quiet(30.0), 2)
-        chain.curves = mapOf("1" to FloatArray(600) { if (it < 300) 1f else 5f })
+        chain.curves = mapOf("1" to GainCurve(FloatArray(600) { if (it < 300) 1f else 5f }, complete = true))
         chain.flush()
         chain.setPosition("1", 40_000_000) // 40 秒の位置（+5 dB の区間）
         chain.process(FloatArray(480 * 2), 480)
         assertEquals(5.0, chain.appliedGainDb, 1e-3)
+    }
+
+    @Test
+    fun partialCurve_fallsBackToAgcBeyondAnalyzedPart() {
+        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
+        processInChunks(chain, quiet(30.0), 2) // AGC は +12 dB
+        chain.flush()
+        // 解析が途中で、最初の 5 秒分だけ +3 dB の曲線がある
+        chain.curves = mapOf("1" to GainCurve(FloatArray(50) { 3f }, complete = false))
+        chain.setPosition("1", 0)
+        processInChunks(chain, quiet(4.0), 2)
+        assertEquals(3.0, chain.appliedGainDb, 1e-3)
+        // 曲線の範囲を過ぎると、リアルタイム AGC へ 2 秒で移る
+        processInChunks(chain, quiet(4.0), 2)
+        assertEquals(12.0, chain.appliedGainDb, 1e-3)
     }
 }

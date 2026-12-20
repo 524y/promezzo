@@ -81,19 +81,34 @@ class GainPlannerTest {
     @Test
     fun silenceBetweenMovements_holdsGain() {
         // 弱音で終わる楽章 → 無音 3 秒 → 弱音で始まる楽章
-        val tracks = listOf(profile(30.0 to -36.0, 3.0 to -90.0), profile(30.0 to -36.0))
+        val tracks = listOf(profile(30.0 to -36.0, 3.0 to -90.0), profile(30.0 to -36.0)).map { LoudnessProfile(it, true) }
         val curves = GainPlanner.plan(tracks, params, AccentHandling.BALANCED)
-        assertEquals(12.0, at(curves[0]!!, 31.0), 0.01)
-        assertEquals("次の楽章の先頭も同じゲイン", 12.0, at(curves[1]!!, 0.0), 0.01)
+        assertEquals(12.0, at(curves[0]!!.gainsDb, 31.0), 0.01)
+        assertEquals("次の楽章の先頭も同じゲイン", 12.0, at(curves[1]!!.gainsDb, 0.0), 0.01)
     }
 
     @Test
     fun plan_splitsAtUnanalyzedTracks() {
-        val a = profile(10.0 to -30.0)
+        val a = LoudnessProfile(profile(10.0 to -30.0), true)
         val curves = GainPlanner.plan(listOf(a, null, a), params, AccentHandling.BALANCED)
-        assertEquals(a.size, curves[0]!!.size)
+        assertEquals(a.energies.size, curves[0]!!.gainsDb.size)
         assertNull(curves[1])
-        assertEquals(a.size, curves[2]!!.size)
+        assertEquals(a.energies.size, curves[2]!!.gainsDb.size)
+    }
+
+    @Test
+    fun partialProfile_isTruncatedAndEndsTheRun() {
+        val partial = LoudnessProfile(profile(60.0 to -30.0), complete = false)
+        val next = LoudnessProfile(profile(10.0 to -30.0), complete = true)
+        val curves = GainPlanner.plan(listOf(partial, next), params, AccentHandling.BALANCED)
+        val c = curves[0]!!
+        assertTrue(!c.complete)
+        // 先の音がわからない最後の 15 秒は使わない
+        assertEquals(600 - GainPlanner.PARTIAL_MARGIN_BLOCKS, c.gainsDb.size)
+        // 次の曲は別に計算される（途中の曲の後ろとはつながない）
+        assertEquals(100, curves[1]!!.gainsDb.size)
+        // 15 秒より短い途中の結果からは曲線を作らない
+        assertNull(GainPlanner.plan(listOf(LoudnessProfile(profile(10.0 to -30.0), false)), params, AccentHandling.BALANCED)[0])
     }
 
     @Test
@@ -114,5 +129,13 @@ class GainPlannerTest {
         assertArrayEquals(data, LoudnessProfileCodec.read(ByteArrayInputStream(out.toByteArray()), "123_456"), 0f)
         assertNull("ファイルが変わったら読まない", LoudnessProfileCodec.read(ByteArrayInputStream(out.toByteArray()), "999_456"))
         assertNull(LoudnessProfileCodec.read(ByteArrayInputStream(byteArrayOf(1, 2, 3)), "123_456"))
+    }
+
+    @Test
+    fun stats_range() {
+        val r = LoudnessStats.range(profile(80.0 to -36.0, 20.0 to -14.0, 10.0 to -90.0))!!
+        assertEquals(-36.0, r.first, 0.01)
+        assertEquals(-14.0, r.second, 0.01)
+        assertNull(LoudnessStats.range(profile(10.0 to -90.0)))
     }
 }

@@ -4,6 +4,11 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import app.promezzo.dsp.DspChain
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * ユーザーが別の曲を選んだとき（曲の選択・スキップ・前の曲）に、AGC のゲインをリセットする Player。
@@ -11,10 +16,56 @@ import app.promezzo.dsp.DspChain
  * 自動で次の曲に移るとき（楽章が続く場合）はリセットせず、ゲインを引き継ぐ。
  * 曲が切り替わったことを知らせるイベントは、新しい曲の音の処理が始まった後に届くことがある。
  * そのため、イベントではなく操作を受け取った時点でリセットを要求する。
+ *
+ * また、再生を始めるときに、その曲のゲイン曲線がまだなければ（解析中なら）、最大 [PLAY_WAIT_MS] だけ
+ * 待ってから再生する。曲の初めの部分の解析は短時間で終わるので、初めからゲイン曲線で再生できる。
  */
-class GainResettingPlayer(player: Player, private val chain: DspChain) : ForwardingPlayer(player) {
+class GainResettingPlayer(
+    player: Player,
+    private val chain: DspChain,
+    private val scope: CoroutineScope,
+) : ForwardingPlayer(player) {
 
-    private fun reset() = chain.requestGainReset()
+    /** ゲイン曲線の準備ができているかを調べる。CurveCoordinator を作った後に設定する。 */
+    var curveCoordinator: CurveCoordinator? = null
+
+    private var pendingPlay: Job? = null
+
+    private fun reset() {
+        pendingPlay?.cancel()
+        chain.requestGainReset()
+    }
+
+    override fun play() {
+        pendingPlay?.cancel()
+        val coordinator = curveCoordinator
+        val id = currentMediaItem?.mediaId
+        if (coordinator == null || id == null || coordinator.hasCurve(id) || !coordinator.canAnalyze(id)) {
+            super.play()
+            return
+        }
+        pendingPlay = scope.launch {
+            withTimeoutOrNull(PLAY_WAIT_MS) {
+                while (!coordinator.hasCurve(id)) delay(POLL_MS)
+            }
+            super.play()
+        }
+    }
+
+    override fun pause() {
+        pendingPlay?.cancel()
+        super.pause()
+    }
+
+    override fun stop() {
+        pendingPlay?.cancel()
+        super.stop()
+    }
+
+    private companion object {
+        const val PLAY_WAIT_MS = 2000L
+        const val POLL_MS = 50L
+    }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>) {
         reset(); super.setMediaItems(mediaItems)

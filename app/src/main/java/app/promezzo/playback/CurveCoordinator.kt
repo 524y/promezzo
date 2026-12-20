@@ -5,6 +5,7 @@ import androidx.media3.common.Timeline
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.dsp.DspChain
+import app.promezzo.dsp.GainCurve
 import app.promezzo.dsp.GainPlanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,12 @@ class CurveCoordinator(
         refresh()
     }
 
+    /** 曲（[mediaId]）のゲイン曲線が、解析が途中のものも含めて用意できているか。 */
+    fun hasCurve(mediaId: String): Boolean = chain.curves.containsKey(mediaId)
+
+    /** 曲（[mediaId]）を解析できるか（キューにあり、ファイルの情報がそろっている）。 */
+    fun canAnalyze(mediaId: String): Boolean = targets.any { it?.mediaId == mediaId }
+
     fun stop() {
         player.removeListener(listener)
         analyzeJob?.cancel()
@@ -83,9 +90,9 @@ class CurveCoordinator(
         val current = targets
         val settings = DspController.settings.value
         val curves = withContext(Dispatchers.Default) {
-            val profiles = current.map { target -> target?.let { AnalysisRepository.load(it) } }
+            val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
             val planned = GainPlanner.plan(profiles, settings.preset.params, settings.accent)
-            buildMap {
+            buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {
                     val id = current[i]?.mediaId ?: continue
                     if (curve != null) put(id, curve)
