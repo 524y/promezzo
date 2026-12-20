@@ -19,7 +19,7 @@ import kotlin.math.pow
 class TrackDecoder(private val context: Context) {
 
     /**
-     * @param onProgress 解析の途中結果（先頭からのブロックのエネルギー）。[PROGRESS_BLOCKS] ごとに呼ばれる。
+     * @param onProgress 解析の途中結果（先頭からのブロックのエネルギー）。[AnalysisProgress] の時点で呼ばれる。
      * @return ブロックごとのエネルギー。音声トラックがない場合などは [IOException]。
      */
     suspend fun analyze(uri: Uri, onProgress: (FloatArray) -> Unit = {}): FloatArray {
@@ -47,7 +47,7 @@ class TrackDecoder(private val context: Context) {
     }
 
     private suspend fun decode(extractor: MediaExtractor, codec: MediaCodec, onProgress: (FloatArray) -> Unit): FloatArray {
-        var nextProgress = PROGRESS_BLOCKS
+        var nextProgress = AnalysisProgress.next(0)
         val info = MediaCodec.BufferInfo()
         var analyzer: LoudnessAnalyzer? = null
         var sampleFormat = SampleFormat.S16
@@ -94,7 +94,7 @@ class TrackDecoder(private val context: Context) {
                 analyzer.feed(samples, count / channels)
                 if (analyzer.blocksAnalyzed >= nextProgress) {
                     onProgress(analyzer.snapshot())
-                    nextProgress += PROGRESS_BLOCKS
+                    nextProgress = AnalysisProgress.next(analyzer.blocksAnalyzed)
                 }
             }
             codec.releaseOutputBuffer(index, false)
@@ -125,8 +125,5 @@ class TrackDecoder(private val context: Context) {
 
     private companion object {
         const val TIMEOUT_US = 10_000L
-
-        /** 途中結果を知らせる間隔（ブロック数）。300 ブロック = 曲の 30 秒分 */
-        const val PROGRESS_BLOCKS = 300
     }
 }
