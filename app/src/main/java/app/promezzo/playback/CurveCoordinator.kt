@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
  * - 再生中の曲の頭の部分の解析が済んだら、次の曲の頭の部分だけを並行して解析する
  *   （長い曲の再生中でも、次の曲の初めからゲイン曲線を使えるように）。
  * - 1 曲の解析が終わるたび、プリセットや短い強音の扱いが変わるたびに、キュー全体のゲイン曲線を計算し直す。
+ *   曲線は作品ごとに区切って計算する（作品の ID は MediaItem の extras の [EXTRA_WORK_ID]）。
  *
  * Player と解析の順番の状態はメインスレッド（[scope]）からだけ触る。解析と計算はバックグラウンドで行う。
  */
@@ -40,6 +41,8 @@ class CurveCoordinator(
 
     /** 現在のキューの曲（解析できない曲は null） */
     private var targets: List<AnalysisTarget?> = emptyList()
+    /** 現在のキューの曲の作品の ID（ゲイン曲線を作品の境目で区切る） */
+    private var works: List<String?> = emptyList()
     /** これから解析する曲（解析中の曲を含まない） */
     private var pending: List<AnalysisTarget> = emptyList()
     /** 解析中の曲 */
@@ -103,6 +106,9 @@ class CurveCoordinator(
             val uri = item.localConfiguration?.uri
             val key = item.mediaMetadata.extras?.getString(EXTRA_CACHE_KEY)
             if (uri != null && key != null) AnalysisTarget(item.mediaId, uri, key) else null
+        }
+        works = (0 until player.mediaItemCount).map { i ->
+            player.getMediaItemAt(i).mediaMetadata.extras?.getString(EXTRA_WORK_ID)
         }
         replanRequests.tryEmit(Unit)
         schedule()
@@ -170,10 +176,11 @@ class CurveCoordinator(
 
     private suspend fun replan() {
         val current = targets
+        val currentWorks = works
         val settings = DspController.settings.value
         val curves = withContext(Dispatchers.Default) {
             val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
-            val planned = GainPlanner.plan(profiles, settings.preset.params, settings.accent)
+            val planned = GainPlanner.plan(profiles, settings.preset.params, settings.accent, currentWorks)
             buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {
                     val id = current[i]?.mediaId ?: continue

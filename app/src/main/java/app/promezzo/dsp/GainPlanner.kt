@@ -3,7 +3,8 @@ package app.promezzo.dsp
 /**
  * 事前解析の結果から、ゲイン曲線（100 ms ごとのゲイン、dB）を計算する。
  *
- * アルバムの曲をつなげて 1 本の曲線として計算し、曲ごとに分けて返す。楽章の境目でも音量が続く。
+ * 同じ作品の曲（楽章）をつなげて 1 本の曲線として計算し、曲ごとに分けて返す。楽章の境目でも音量が続く。
+ * 作品が変わるところでは計算を区切る（前の作品の音量を次の作品に持ち込まない）。
  *
  * 手順：
  * 1. 400 ms 窓（[FAST_WINDOW_BLOCKS]）のラウドネスを求める。単発の和音のような短い強音もとらえる。
@@ -30,9 +31,15 @@ object GainPlanner {
 
     /**
      * @param tracks 曲ごとの解析結果。未解析の曲は null。
-     * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後は、別々に計算する。
+     * @param works 曲ごとの作品の ID。隣の曲と ID が違えば、そこで計算を区切る。null ならすべての曲をつなげる。
+     * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後と、作品の境目では、別々に計算する。
      */
-    fun plan(tracks: List<LoudnessProfile?>, params: AgcParams, accent: AccentHandling): List<GainCurve?> {
+    fun plan(
+        tracks: List<LoudnessProfile?>,
+        params: AgcParams,
+        accent: AccentHandling,
+        works: List<String?>? = null,
+    ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
         var start = 0
         while (start < tracks.size) {
@@ -43,6 +50,7 @@ object GainPlanner {
             // 解析済みの曲が続く範囲。解析が途中の曲はその範囲の最後にする
             var end = start
             while (end < tracks.size && tracks[end] != null) {
+                if (end > start && works != null && works[end] != works[end - 1]) break
                 end++
                 if (!tracks[end - 1]!!.complete) break
             }

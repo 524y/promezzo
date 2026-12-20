@@ -88,6 +88,21 @@ class GainPlannerTest {
     }
 
     @Test
+    fun plan_splitsAtWorkBoundaries() {
+        // 強音で終わる作品の後に、弱音で始まる作品が続く
+        val loudEnd = LoudnessProfile(profile(30.0 to -36.0, 20.0 to -14.0), true)
+        val quietStart = LoudnessProfile(profile(30.0 to -36.0), true)
+        val joined = GainPlanner.plan(listOf(loudEnd, quietStart), params, AccentHandling.BALANCED)
+        val split = GainPlanner.plan(listOf(loudEnd, quietStart), params, AccentHandling.BALANCED, works = listOf("a", "b"))
+        // つなげると次の作品の先頭は前の強音から上げる途中になるが、区切れば先頭から目標のゲインになる
+        assertTrue(at(joined[1]!!.gainsDb, 0.0) < 11.0)
+        assertEquals(12.0, at(split[1]!!.gainsDb, 0.0), 0.01)
+        // 同じ作品ならつなげる
+        val same = GainPlanner.plan(listOf(loudEnd, quietStart), params, AccentHandling.BALANCED, works = listOf("a", "a"))
+        assertEquals(at(joined[1]!!.gainsDb, 0.0), at(same[1]!!.gainsDb, 0.0), 1e-6)
+    }
+
+    @Test
     fun plan_splitsAtUnanalyzedTracks() {
         val a = LoudnessProfile(profile(10.0 to -30.0), true)
         val curves = GainPlanner.plan(listOf(a, null, a), params, AccentHandling.BALANCED)
