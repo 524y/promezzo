@@ -10,6 +10,9 @@ import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
 import app.promezzo.library.LibraryGrouping
 import app.promezzo.library.MediaStoreScanner
+import app.promezzo.dsp.Preset
+import app.promezzo.playback.DspController
+import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
 import kotlinx.coroutines.delay
@@ -38,6 +41,12 @@ data class NowPlaying(
     val durationMs: Long = 0,
 )
 
+/** 処理の現在のゲイン（表示用）。 */
+data class DspMeter(
+    val agcGainDb: Double = 0.0,
+    val limiterGainDb: Double = 0.0,
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val scanner = MediaStoreScanner(application)
@@ -48,6 +57,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _nowPlaying = MutableStateFlow(NowPlaying())
     val nowPlaying: StateFlow<NowPlaying> = _nowPlaying.asStateFlow()
 
+    val dspSettings: StateFlow<DspSettings> = DspController.settings
+
+    private val _dspMeter = MutableStateFlow(DspMeter())
+    val dspMeter: StateFlow<DspMeter> = _dspMeter.asStateFlow()
+
     private var controller: MediaController? = null
 
     private val listener = object : Player.Listener {
@@ -55,6 +69,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        DspController.init(application)
         viewModelScope.launch {
             val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
             val c = MediaController.Builder(application, token).buildAsync().await()
@@ -64,7 +79,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
                 delay(500)
-                if (c.isPlaying) publish(c)
+                if (c.isPlaying) {
+                    publish(c)
+                    _dspMeter.value = DspMeter(DspController.chain.agcGainDb, DspController.chain.limiterGainDb)
+                }
             }
         }
     }
@@ -93,6 +111,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun next() = controller?.seekToNextMediaItem()
     fun previous() = controller?.seekToPrevious()
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+
+    fun setPreset(preset: Preset) =
+        DspController.update(getApplication(), dspSettings.value.copy(preset = preset))
+
+    fun setProcessingEnabled(enabled: Boolean) =
+        DspController.update(getApplication(), dspSettings.value.copy(enabled = enabled))
 
     private fun publish(player: Player) {
         val meta = player.mediaMetadata

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -24,9 +25,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -42,7 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.promezzo.LibraryState
 import app.promezzo.MainViewModel
+import app.promezzo.DspMeter
 import app.promezzo.NowPlaying
+import app.promezzo.dsp.Preset
+import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +58,8 @@ import app.promezzo.library.Album
 fun PromezzoApp(viewModel: MainViewModel) {
     val library by viewModel.library.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
+    val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
+    val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     val openAlbum = (library as? LibraryState.Loaded)?.albums?.find { it.key == openAlbumKey }
 
@@ -76,6 +86,10 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onNext = { viewModel.next() },
                     onPrevious = { viewModel.previous() },
                     onSeek = { viewModel.seekTo(it) },
+                    dspSettings = dspSettings,
+                    dspMeter = dspMeter,
+                    onPreset = viewModel::setPreset,
+                    onProcessingEnabled = viewModel::setProcessingEnabled,
                 )
             }
         },
@@ -172,6 +186,10 @@ private fun NowPlayingBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
+    dspSettings: DspSettings,
+    dspMeter: DspMeter,
+    onPreset: (Preset) -> Unit,
+    onProcessingEnabled: (Boolean) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
     var dragging by remember { mutableStateOf(false) }
@@ -212,6 +230,42 @@ private fun NowPlayingBar(
                     Icon(AppIcons.SkipNext, contentDescription = "次の曲")
                 }
             }
+            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled)
         }
     }
+}
+
+/** プリセットの選択と、処理あり/なしの切り替え。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DspControls(
+    settings: DspSettings,
+    meter: DspMeter,
+    onPreset: (Preset) -> Unit,
+    onProcessingEnabled: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            Preset.entries.forEachIndexed { index, preset ->
+                SegmentedButton(
+                    selected = settings.preset == preset,
+                    onClick = { onPreset(preset) },
+                    shape = SegmentedButtonDefaults.itemShape(index, Preset.entries.size),
+                    icon = {},
+                ) {
+                    Text(preset.label)
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text("処理", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = settings.enabled, onCheckedChange = onProcessingEnabled)
+    }
+    Text(
+        "ゲイン ${formatDb(meter.agcGainDb)} ・ リミッター ${formatDb(meter.limiterGainDb)}" +
+            if (settings.enabled) "" else "（処理なしで再生中）",
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.padding(top = 4.dp),
+    )
 }

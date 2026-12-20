@@ -1,0 +1,58 @@
+package app.promezzo.playback
+
+import android.content.Context
+import app.promezzo.dsp.DspChain
+import app.promezzo.dsp.Preset
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** 音声処理の設定。 */
+data class DspSettings(
+    val preset: Preset = Preset.WALK,
+    val enabled: Boolean = true,
+)
+
+/**
+ * 再生サービスと画面が共有する音声処理の窓口（同じプロセス内で動くため、シングルトンで共有する）。
+ *
+ * 設定は SharedPreferences に保存し、次回の起動時にも引き継ぐ。
+ */
+object DspController {
+
+    private const val PREFS = "dsp"
+    private const val KEY_PRESET = "preset"
+    private const val KEY_ENABLED = "enabled"
+
+    val chain = DspChain()
+
+    private val _settings = MutableStateFlow(DspSettings())
+    val settings: StateFlow<DspSettings> = _settings.asStateFlow()
+
+    private var initialized = false
+
+    @Synchronized
+    fun init(context: Context) {
+        if (initialized) return
+        initialized = true
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val preset = prefs.getString(KEY_PRESET, null)
+            ?.let { name -> Preset.entries.find { it.name == name } }
+            ?: Preset.WALK
+        apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true)))
+    }
+
+    fun update(context: Context, settings: DspSettings) {
+        apply(settings)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PRESET, settings.preset.name)
+            .putBoolean(KEY_ENABLED, settings.enabled)
+            .apply()
+    }
+
+    private fun apply(settings: DspSettings) {
+        chain.preset = settings.preset
+        chain.enabled = settings.enabled
+        _settings.value = settings
+    }
+}
