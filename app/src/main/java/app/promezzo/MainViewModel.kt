@@ -45,6 +45,9 @@ data class NowPlaying(
     val durationMs: Long = 0,
     /** 音源の種類（例：「FLAC 24bit/96kHz」） */
     val format: String? = null,
+    /** アルバムアートの読み込み用 */
+    val albumId: Long? = null,
+    val trackUri: String? = null,
 )
 
 /** 処理の現在のゲイン（表示用）。 */
@@ -138,6 +141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun publish(player: Player) {
         val meta = player.mediaMetadata
+        val track = player.currentMediaItem?.mediaId?.let { tracksById[it] }
         _nowPlaying.update {
             NowPlaying(
                 title = meta.title?.toString(),
@@ -148,7 +152,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hasNext = player.hasNextMediaItem(),
                 positionMs = player.currentPosition,
                 durationMs = player.duration.coerceAtLeast(0),
-                format = player.currentMediaItem?.mediaId?.let { tracksById[it] }?.let { AudioFormatLabel.of(it) },
+                format = track?.let { AudioFormatLabel.of(it) },
+                albumId = track?.albumId,
+                trackUri = track?.uri,
             )
         }
     }

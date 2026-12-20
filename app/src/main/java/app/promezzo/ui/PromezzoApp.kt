@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
@@ -63,6 +65,8 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // アルバムを開いて戻ったときにスクロール位置を戻せるよう、一覧の状態をここで持つ
+    val albumListState = rememberLazyListState()
     val openAlbum = (library as? LibraryState.Loaded)?.albums?.find { it.key == openAlbumKey }
 
     BackHandler(enabled = openAlbum != null) { openAlbumKey = null }
@@ -105,7 +109,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     if (openAlbum != null) {
                         AlbumDetail(openAlbum, onPlay = { index -> viewModel.play(openAlbum, index) })
                     } else {
-                        AlbumList(state.albums, onOpen = { openAlbumKey = it.key })
+                        AlbumList(state.albums, albumListState, onOpen = { openAlbumKey = it.key })
                     }
             }
         }
@@ -130,26 +134,31 @@ private fun PermissionRequest(onGranted: () -> Unit) {
 }
 
 @Composable
-private fun AlbumList(albums: List<Album>, onOpen: (Album) -> Unit) {
+private fun AlbumList(albums: List<Album>, listState: LazyListState, onOpen: (Album) -> Unit) {
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("音楽ファイルが見つかりません")
         }
         return
     }
-    LazyColumn {
+    LazyColumn(state = listState) {
         items(albums, key = { it.key }) { album ->
+            val first = album.tracks.first()
             ListItem(
                 onClick = { onOpen(album) },
+                leadingContent = { AlbumArt(first.albumId, first.uri, 56.dp) },
                 supportingContent = {
-                    Text(
-                        listOfNotNull(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs))
-                            .joinToString(" ・ "),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    AudioFormatLabel.summary(album.tracks)?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // ListItem の各欄は要素を重ねて配置するので、複数行は Column で並べる
+                    Column {
+                        Text(
+                            listOfNotNull(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs))
+                                .joinToString(" ・ "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        AudioFormatLabel.summary(album.tracks)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 },
             ) {
@@ -163,7 +172,25 @@ private fun AlbumList(albums: List<Album>, onOpen: (Album) -> Unit) {
 @Composable
 private fun AlbumDetail(album: Album, onPlay: (Int) -> Unit) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
+    val first = album.tracks.first()
     LazyColumn {
+        item(key = "header") {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                AlbumArt(first.albumId, first.uri, 120.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    album.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+                    Text(
+                        listOfNotNull("${album.tracks.size} 曲", formatDuration(album.durationMs), AudioFormatLabel.summary(album.tracks))
+                            .joinToString(" ・ "),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            HorizontalDivider()
+        }
         itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
             ListItem(
                 onClick = { onPlay(index) },
@@ -211,9 +238,17 @@ private fun NowPlayingBar(
 
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            listOfNotNull(state.subtitle, state.format).joinToString(" ・ ").ifEmpty { null }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.albumId != null && state.trackUri != null) {
+                    AlbumArt(state.albumId, state.trackUri, 48.dp)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    listOfNotNull(state.subtitle, state.format).joinToString(" ・ ").ifEmpty { null }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             Slider(
                 state = sliderState,
