@@ -19,8 +19,8 @@ class DspChainTest {
     @Test
     fun disabled_outputsOriginalDelayedByLatency() {
         val chain = DspChain(Preset.TRAIN, enabled = false).apply { configure(rate, 2) }
-        // +18 dB まで上がるのに、測定の待ち 1 秒と 1 dB / 2 秒で 37 秒かかる
-        val input = quiet(40.0)
+        // +18 dB まで上がるのに、測定の待ち 1 秒と 1 dB / 1 秒で 19 秒かかる
+        val input = quiet(25.0)
         val output = input.copyOf()
         processInChunks(chain, output, 2)
         for (i in latency * 2 until output.size) assertEquals(input[i - latency * 2], output[i], 0f)
@@ -46,6 +46,17 @@ class DspChainTest {
         // 1 dB / 0.2 秒で下がるので、12 dB 下がるのに 2.4 秒
         processInChunks(chain, quiet(3.0), 2)
         assertEquals(6.0, chain.agcGainDb, 1e-9)
+    }
+
+    @Test
+    fun requestGainReset_isAppliedBeforeNextBuffer() {
+        val chain = DspChain(Preset.TRAIN).apply { configure(rate, 2) }
+        processInChunks(chain, quiet(30.0), 2)
+        assertEquals(18.0, chain.agcGainDb, 1e-9)
+        chain.requestGainReset()
+        assertEquals("要求しただけでは変わらない", 18.0, chain.agcGainDb, 1e-9)
+        chain.process(FloatArray(2 * 480), 480)
+        assertEquals(0.0, chain.agcGainDb, 0.0)
     }
 
     @Test

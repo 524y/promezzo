@@ -8,6 +8,7 @@ package app.promezzo.dsp
  * 元の音はリミッターと同じだけ遅らせ、切り替えで時間がずれないようにする。
  *
  * [preset] と [enabled] は UI のスレッドから変更され、次のバッファの処理から反映される。
+ * [requestGainReset] も同様に、次のバッファの処理の前に AGC のゲインを 0 dB に戻す。
  */
 class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatProcessor {
 
@@ -16,6 +17,9 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
 
     @Volatile
     var enabled: Boolean = enabled
+
+    @Volatile
+    private var gainResetRequested = false
 
     private val agc = AutoGainControl(preset.params)
     private val limiter = LookaheadLimiter(ceilingDb = -1.0)
@@ -48,7 +52,16 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         dryDelayPos = 0
     }
 
+    /** AGC のゲインを 0 dB に戻すよう要求する（ユーザーが別の曲を選んだとき）。どのスレッドからでも呼べる。 */
+    fun requestGainReset() {
+        gainResetRequested = true
+    }
+
     override fun process(samples: FloatArray, frameCount: Int) {
+        if (gainResetRequested) {
+            gainResetRequested = false
+            agc.resetGain()
+        }
         agc.params = preset.params
         val target = if (enabled) 1f else 0f
         val n = frameCount * channelCount

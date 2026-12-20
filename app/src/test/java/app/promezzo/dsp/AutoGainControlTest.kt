@@ -46,8 +46,8 @@ class AutoGainControlTest {
         // -40 LUFS の弱音。目標 -18 との差は 22 dB だが、上限の +12 dB で止まる
         val signal = sine(rate, 2, 5.0, amplitudeFor(-40.0))
         processInChunks(a, signal, 2)
-        // 1 秒の待ち（測定がたまるまで）の後、1 dB / 2 秒で上がるので、5 秒後は 2 dB 程度
-        assertTrue("5 秒後のゲイン ${a.gainDb}", a.gainDb in 1.5..2.1)
+        // 1 秒の待ち（測定がたまるまで）の後、1 dB / 1 秒で上がるので、5 秒後は 4 dB 程度
+        assertTrue("5 秒後のゲイン ${a.gainDb}", a.gainDb in 3.5..4.2)
 
         processInChunks(a, sine(rate, 2, 30.0, amplitudeFor(-40.0)), 2)
         assertEquals(12.0, a.gainDb, 1e-9)
@@ -111,6 +111,21 @@ class AutoGainControlTest {
         // 別の形式に変わってもゲインは保つ
         a.configure(44100, 2)
         assertEquals(before, a.gainDb, 0.0)
+    }
+
+    @Test
+    fun resetGain_returnsToZeroAndRisesAgain() {
+        val a = agc()
+        processInChunks(a, sine(rate, 2, 30.0, amplitudeFor(-40.0)), 2)
+        assertEquals(12.0, a.gainDb, 1e-9)
+        a.resetGain()
+        assertEquals(0.0, a.gainDb, 0.0)
+        // リセット直後の出力は元の音量（ゲインが急に戻らない）
+        val out = sine(rate, 2, 0.5, amplitudeFor(-40.0))
+        processInChunks(a, out, 2)
+        assertEquals(amplitudeFor(-40.0), TestSignals.peak(out).toDouble(), 1e-4)
+        processInChunks(a, sine(rate, 2, 15.0, amplitudeFor(-40.0)), 2)
+        assertEquals(12.0, a.gainDb, 1e-9)
     }
 
     @Test

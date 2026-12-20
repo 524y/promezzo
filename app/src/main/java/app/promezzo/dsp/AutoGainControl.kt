@@ -21,7 +21,7 @@ data class AgcParams(
  * - ゲート：ラウドネスが [GATE_LUFS] 未満（曲間の無音や録音の暗騒音）のときは、ゲインを上げない。
  *
  * ゲインはフィルターの状態とは別に保持し、[flush] や同じ形式での [configure] では保つ。
- * ギャップレス再生で曲をまたいでも音量が急に変わらない。
+ * ギャップレス再生で曲をまたいでも音量が急に変わらない。ユーザーが別の曲を選んだときは [resetGain] で 0 dB に戻す。
  */
 class AutoGainControl(params: AgcParams) : FloatProcessor {
 
@@ -61,6 +61,13 @@ class AutoGainControl(params: AgcParams) : FloatProcessor {
     }
 
     override fun flush() {
+        filters.forEach { it.reset() }
+        resetMeasurement()
+    }
+
+    /** ゲインを 0 dB に戻し、測定をやり直す。 */
+    fun resetGain() {
+        gainDb = 0.0
         filters.forEach { it.reset() }
         resetMeasurement()
     }
@@ -127,7 +134,7 @@ class AutoGainControl(params: AgcParams) : FloatProcessor {
     companion object {
         const val WINDOW_BLOCKS = 30
         const val WARMUP_BLOCKS = 10
-        const val RISE_SECONDS_PER_DB = 2.0
+        const val RISE_SECONDS_PER_DB = 1.0
         const val FALL_SECONDS_PER_DB = 0.2
         const val GATE_LUFS = -55.0
 

@@ -38,7 +38,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, GainResettingPlayer(player, DspController.chain))
             .setCallback(Callback())
             .build()
     }
