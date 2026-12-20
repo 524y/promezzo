@@ -20,6 +20,10 @@ import android.net.Uri
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.analysis.AnalysisWorker
+import app.promezzo.dsp.GainCurve
+import app.promezzo.dsp.GainGraph
+import app.promezzo.dsp.GainHistory
+import app.promezzo.dsp.LoudnessProfile
 import app.promezzo.dsp.LoudnessStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +82,21 @@ data class DspMeter(
     val analysisRange: Pair<Double, Double>? = null,
 )
 
+/**
+ * 再生中の曲の音量とゲインのグラフ（表示用）。
+ *
+ * @param graph 事前解析の結果とゲイン曲線から作ったグラフ。未解析なら null
+ * @param history 実際にかけたゲイン（ゲイン曲線またはリアルタイム AGC と、音量上限の合計）の記録
+ * @param position 再生位置（曲全体に対する割合）
+ */
+class GainGraphState(
+    val graph: GainGraph? = null,
+    val history: FloatArray = FloatArray(0),
+    val position: Float = 0f,
+    val targetLufs: Double = 0.0,
+    val ceilingLufs: Double? = null,
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val scanner = MediaStoreScanner(application)
@@ -92,6 +111,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _dspMeter = MutableStateFlow(DspMeter())
     val dspMeter: StateFlow<DspMeter> = _dspMeter.asStateFlow()
+
+    private val _gainGraph = MutableStateFlow(GainGraphState())
+    val gainGraph: StateFlow<GainGraphState> = _gainGraph.asStateFlow()
+
+    private val history = GainHistory(GRAPH_POINTS)
 
     private var controller: MediaController? = null
 
@@ -117,6 +141,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (c.isPlaying) {
                     publish(c)
                     val chain = DspController.chain
+                    val mediaId = c.currentMediaItem?.mediaId
+                    val profile = loadProfile(mediaId)
                     _dspMeter.value = DspMeter(
                         gainDb = chain.appliedGainDb,
                         limiterGainDb = chain.limiterGainDb,
@@ -124,8 +150,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         usingCurve = chain.usingCurve,
                         curvePositionSeconds = chain.curvePositionSeconds,
                         curveLengthSeconds = chain.curveLengthSeconds,
-                        analysisRange = analysisRange(c.currentMediaItem?.mediaId),
+                        analysisRange = analysisRange(mediaId, profile),
                     )
+                    publishGraph(c, mediaId, profile)
                 }
             }
         }
@@ -180,17 +207,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun previous() = controller?.seekToPrevious()
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
 
+    private suspend fun loadProfile(mediaId: String?): LoudnessProfile? {
+        val track = mediaId?.let { tracksById[it] } ?: return null
+        return AnalysisRepository.loadProfile(AnalysisTarget(mediaId, Uri.parse(track.uri), track.cacheKey))
+    }
+
     private var rangeCache: Pair<String, Pair<Double, Double>?>? = null
 
     /** 再生中の曲の解析結果の要約。曲ごとに一度だけ計算する（解析中は毎回計算し直す）。 */
-    private suspend fun analysisRange(mediaId: String?): Pair<Double, Double>? {
-        val track = mediaId?.let { tracksById[it] } ?: return null
+    private suspend fun analysisRange(mediaId: String?, profile: LoudnessProfile?): Pair<Double, Double>? {
+        if (mediaId == null || profile == null) return null
         rangeCache?.let { (id, range) -> if (id == mediaId && range != null) return range }
-        val target = AnalysisTarget(mediaId, Uri.parse(track.uri), track.cacheKey)
-        val profile = AnalysisRepository.loadProfile(target) ?: return null
         val range = withContext(Dispatchers.Default) { LoudnessStats.range(profile.energies) }
         rangeCache = mediaId to (if (profile.complete) range else null)
         return range
+    }
+
+    /** グラフの元にした値（同じなら作り直さない） */
+    private data class GraphKey(val mediaId: String, val blocks: Int, val curve: GainCurve?, val durationMs: Long)
+
+    private var graphCache: Pair<GraphKey, GainGraph>? = null
+
+    /** 実際のゲインを記録し、グラフを更新する。 */
+    private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?) {
+        val chain = DspController.chain
+        val durationMs = player.duration.coerceAtLeast(0)
+        if (mediaId == null) {
+            _gainGraph.value = GainGraphState()
+            return
+        }
+        val actual = if (chain.enabled) chain.appliedGainDb + chain.ceilingGainDb else 0.0
+        history.record(mediaId, player.currentPosition, durationMs, actual)
+
+        val graph = profile?.let {
+            val curve = chain.curves[mediaId]
+            val key = GraphKey(mediaId, it.energies.size, curve, durationMs)
+            graphCache?.takeIf { (k, _) -> k == key }?.second
+                ?: withContext(Dispatchers.Default) {
+                    GainGraph.build(it.energies, curve?.gainsDb, durationMs / 1000.0, GRAPH_POINTS)
+                }.also { g -> graphCache = key to g }
+        }
+        val settings = dspSettings.value
+        _gainGraph.value = GainGraphState(
+            graph = graph,
+            history = history.snapshot(),
+            position = if (durationMs > 0) (player.currentPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+            targetLufs = settings.preset.params.targetLufs,
+            ceilingLufs = settings.ceiling.ceilingLufs(settings.preset.params),
+        )
     }
 
     fun setPreset(preset: Preset) =
@@ -223,6 +287,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 trackUri = track?.uri,
             )
         }
+    }
+
+    private companion object {
+        /** グラフの横方向の区間の数 */
+        const val GRAPH_POINTS = 240
     }
 
     override fun onCleared() {

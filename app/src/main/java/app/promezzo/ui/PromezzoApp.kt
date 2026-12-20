@@ -37,6 +37,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.promezzo.LibraryState
 import app.promezzo.MainViewModel
 import app.promezzo.DspMeter
+import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
@@ -71,6 +73,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
+    val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -139,6 +142,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onSeek = { viewModel.seekTo(it) },
                     dspSettings = dspSettings,
                     dspMeter = dspMeter,
+                    gainGraph = gainGraph,
                     onPreset = viewModel::setPreset,
                     onProcessingEnabled = viewModel::setProcessingEnabled,
                     onAccent = viewModel::setAccentHandling,
@@ -312,11 +316,13 @@ private fun NowPlayingBar(
     onSeek: (Long) -> Unit,
     dspSettings: DspSettings,
     dspMeter: DspMeter,
+    gainGraph: GainGraphState,
     onPreset: (Preset) -> Unit,
     onProcessingEnabled: (Boolean) -> Unit,
     onAccent: (AccentHandling) -> Unit,
     onCeiling: (VolumeCeiling) -> Unit,
 ) {
+    var showGraph by rememberSaveable { mutableStateOf(true) }
     // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
     var dragging by remember { mutableStateOf(false) }
     val sliderState = remember { SliderState() }
@@ -336,7 +342,11 @@ private fun NowPlayingBar(
                         Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                TextButton(onClick = { showGraph = !showGraph }) {
+                    Text(if (showGraph) "グラフを隠す" else "グラフ", style = MaterialTheme.typography.labelMedium)
+                }
             }
+            if (showGraph) GainGraphView(gainGraph, Modifier.fillMaxWidth().padding(top = 4.dp))
             Slider(
                 state = sliderState,
                 onValueChange = {
