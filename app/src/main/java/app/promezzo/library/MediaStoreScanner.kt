@@ -2,6 +2,8 @@ package app.promezzo.library
 
 import android.content.ContentUris
 import android.content.Context
+import android.database.Cursor
+import android.os.Build
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,6 +13,13 @@ class MediaStoreScanner(private val context: Context) {
 
     suspend fun scan(): List<Track> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        // サンプリング周波数と量子化ビット数の列は Android 14（API 34）で追加された
+        val hasFormatColumns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        val formatColumns = if (hasFormatColumns) {
+            arrayOf(MediaStore.Audio.Media.SAMPLERATE, MediaStore.Audio.Media.BITS_PER_SAMPLE)
+        } else {
+            emptyArray()
+        }
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -26,6 +35,7 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.BITRATE,
             MediaStore.Audio.Media.RELATIVE_PATH,
+            *formatColumns,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val tracks = mutableListOf<Track>()
@@ -44,6 +54,8 @@ class MediaStoreScanner(private val context: Context) {
             val mimeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val bitrateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.BITRATE)
             val pathCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+            val sampleRateCol = if (hasFormatColumns) c.getColumnIndex(MediaStore.Audio.Media.SAMPLERATE) else -1
+            val bitsCol = if (hasFormatColumns) c.getColumnIndex(MediaStore.Audio.Media.BITS_PER_SAMPLE) else -1
 
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
@@ -63,11 +75,16 @@ class MediaStoreScanner(private val context: Context) {
                     mimeType = c.getString(mimeCol),
                     bitrate = if (c.isNull(bitrateCol)) null else c.getInt(bitrateCol),
                     relativePath = c.getString(pathCol),
+                    sampleRate = c.positiveIntOrNull(sampleRateCol),
+                    bitsPerSample = c.positiveIntOrNull(bitsCol),
                 )
             }
         }
         tracks
     }
+
+    private fun Cursor.positiveIntOrNull(column: Int): Int? =
+        if (column < 0 || isNull(column)) null else getInt(column).takeIf { it > 0 }
 
     private fun String?.nullIfUnknown(): String? =
         if (this.isNullOrBlank() || this == MediaStore.UNKNOWN_STRING) null else this

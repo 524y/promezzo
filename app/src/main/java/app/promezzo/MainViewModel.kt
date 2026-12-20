@@ -8,6 +8,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
+import app.promezzo.library.AudioFormatLabel
+import app.promezzo.library.Track
 import app.promezzo.library.LibraryGrouping
 import app.promezzo.library.MediaStoreScanner
 import app.promezzo.dsp.Preset
@@ -39,6 +41,8 @@ data class NowPlaying(
     val hasNext: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    /** 音源の種類（例：「FLAC 24bit/96kHz」） */
+    val format: String? = null,
 )
 
 /** 処理の現在のゲイン（表示用）。 */
@@ -63,6 +67,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val dspMeter: StateFlow<DspMeter> = _dspMeter.asStateFlow()
 
     private var controller: MediaController? = null
+
+    /** 再生中の曲の音源の種類を調べるための、MediaStore の ID から曲への対応 */
+    private var tracksById: Map<String, Track> = emptyMap()
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
@@ -91,8 +98,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_library.value is LibraryState.Loaded) return
         _library.value = LibraryState.Loading
         viewModelScope.launch {
-            val albums = LibraryGrouping.groupIntoAlbums(scanner.scan())
-            _library.value = LibraryState.Loaded(albums)
+            val tracks = scanner.scan()
+            tracksById = tracks.associateBy { it.id.toString() }
+            _library.value = LibraryState.Loaded(LibraryGrouping.groupIntoAlbums(tracks))
+            controller?.let { publish(it) }
         }
     }
 
@@ -130,6 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hasNext = player.hasNextMediaItem(),
                 positionMs = player.currentPosition,
                 durationMs = player.duration.coerceAtLeast(0),
+                format = player.currentMediaItem?.mediaId?.let { tracksById[it] }?.let { AudioFormatLabel.of(it) },
             )
         }
     }

@@ -16,6 +16,10 @@ data class Track(
     val mimeType: String?,
     val bitrate: Int?,
     val relativePath: String?,
+    /** サンプリング周波数（Hz）。Android 14 未満では MediaStore から取得できないので null。 */
+    val sampleRate: Int? = null,
+    /** 量子化ビット数。Android 14 未満、または圧縮形式などで取得できないときは null。 */
+    val bitsPerSample: Int? = null,
 )
 
 /** 再生の単位にするアルバム。tracks はディスク番号・トラック番号の順に並ぶ。 */

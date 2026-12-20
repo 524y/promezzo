@@ -52,6 +52,7 @@ import app.promezzo.NowPlaying
 import app.promezzo.dsp.Preset
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
+import app.promezzo.library.AudioFormatLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,6 +146,9 @@ private fun AlbumList(albums: List<Album>, onOpen: (Album) -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    AudioFormatLabel.summary(album.tracks)?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 },
             ) {
                 Text(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -169,7 +173,12 @@ private fun AlbumDetail(album: Album, onPlay: (Int) -> Unit) {
                     )
                 },
                 supportingContent = {
-                    Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
+                    Column {
+                        Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
+                        AudioFormatLabel.of(track)?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
                 },
                 trailingContent = { Text(formatDuration(track.durationMs)) },
             ) {
@@ -200,7 +209,7 @@ private fun NowPlayingBar(
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            state.subtitle?.let {
+            listOfNotNull(state.subtitle, state.format).joinToString(" ・ ").ifEmpty { null }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Slider(
