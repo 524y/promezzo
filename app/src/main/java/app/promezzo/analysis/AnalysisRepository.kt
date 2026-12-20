@@ -18,13 +18,24 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 
+/** 解析の優先度。 */
+enum class AnalysisPriority {
+    /** 再生キューの曲（再生中の曲と、その前後の曲） */
+    PLAYBACK,
+    /** 充電中のライブラリ全体の解析。[PLAYBACK] の解析がある間は一時停止する */
+    BACKGROUND,
+}
+
 /** 解析する曲。[cacheKey] はファイルの更新日時とサイズから作り、ファイルが変わったら解析し直す。 */
 data class AnalysisTarget(val mediaId: String, val uri: Uri, val cacheKey: String)
 
 /**
  * 事前解析の結果（ブロックごとのエネルギー）の読み書きと、解析の実行。
  *
- * 再生サービスと充電中の WorkManager が同じプロセスで使うため、シングルトンにして解析を 1 曲ずつに制限する。
+ * 再生サービスと充電中の WorkManager が同じプロセスで使うため、シングルトンにして解析の順番を調整する。
+ * 再生キューの曲（[AnalysisPriority.PLAYBACK]）とライブラリ全体（[AnalysisPriority.BACKGROUND]）は、それぞれ 1 曲ずつ解析する。
+ * 再生キューの曲の解析が待っている間と実行中は、ライブラリの解析はキャンセルせずに一時停止し、終わったら続きから再開する
+ * （[PriorityGate]。キャンセルすると先頭からやり直しになるため）。両方とも同じ解析のスレッドで動くので、並行はしない。
  * 解析は優先度の低いスレッドで行い、再生の処理を妨げないようにする。
  *
  * 解析は曲の先頭から進め、途中結果も [loadProfile] で読めるようにする（曲の初めの部分から使えるように）。
@@ -36,7 +47,9 @@ object AnalysisRepository {
     private lateinit var appContext: Context
     private val dir: File by lazy { File(appContext.filesDir, "analysis").apply { mkdirs() } }
 
-    private val analyzeLock = Mutex()
+    private val playbackLock = Mutex()
+    private val backgroundLock = Mutex()
+    private val priorityGate = PriorityGate()
     private val analysisDispatcher = Executors.newSingleThreadExecutor { r ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -114,9 +127,16 @@ object AnalysisRepository {
         if (!needsAnalysis(target) || partialBlocks(target) >= blocks) return
         val key = memoryKey(target)
         try {
-            val head = withContext(headDispatcher) {
-                TrackDecoder(appContext).analyze(target.uri, maxBlocks = blocks) { snapshot ->
-                    if (partial.update(key, snapshot)) _analyzed.tryEmit(target.mediaId)
+            // 再生キューのための解析なので、ライブラリの解析はその間一時停止する
+            val head = priorityGate.high {
+                withContext(headDispatcher) {
+                    TrackDecoder(appContext).analyze(
+                        target.uri,
+                        maxBlocks = blocks,
+                        onProgress = { snapshot ->
+                            if (partial.update(key, snapshot)) _analyzed.tryEmit(target.mediaId)
+                        },
+                    )
                 }
             }
             if (partial.update(key, head)) _analyzed.tryEmit(target.mediaId)
@@ -129,37 +149,57 @@ object AnalysisRepository {
         }
     }
 
+    /** 一時停止したライブラリの解析を再開したとき、その曲の解析が再生キュー側で終わっていた */
+    private class AlreadyAnalyzed : Exception()
+
     /** 未解析なら解析して保存する。解析済みならそれを返す。失敗したら null。 */
-    suspend fun analyze(target: AnalysisTarget): FloatArray? {
+    suspend fun analyze(target: AnalysisTarget, priority: AnalysisPriority = AnalysisPriority.PLAYBACK): FloatArray? {
         load(target)?.let { return it }
-        return analyzeLock.withLock {
-            // 待っている間に別の呼び出しが解析し終えていることがある
-            load(target)?.let { return@withLock it }
-            if (synchronized(failed) { memoryKey(target) in failed }) return@withLock null
-            try {
-                val energies = withContext(analysisDispatcher) {
-                    TrackDecoder(appContext).analyze(target.uri) { snapshot ->
+        return when (priority) {
+            AnalysisPriority.PLAYBACK -> priorityGate.high { playbackLock.withLock { analyzeLocked(target, priority) } }
+            AnalysisPriority.BACKGROUND -> backgroundLock.withLock { analyzeLocked(target, priority) }
+        }
+    }
+
+    private suspend fun analyzeLocked(target: AnalysisTarget, priority: AnalysisPriority): FloatArray? {
+        // 待っている間に別の呼び出しが解析し終えていることがある
+        load(target)?.let { return it }
+        if (synchronized(failed) { memoryKey(target) in failed }) return null
+        return try {
+            val energies = withContext(analysisDispatcher) {
+                TrackDecoder(appContext).analyze(
+                    target.uri,
+                    onProgress = { snapshot ->
                         // 中断された曲をやり直すときは、前回の途中結果を超えるまで更新しない
                         if (partial.update(memoryKey(target), snapshot)) _analyzed.tryEmit(target.mediaId)
-                    }
-                }
-                withContext(Dispatchers.IO) {
-                    val f = file(target)
-                    val tmp = File(dir, "${target.mediaId}.tmp")
-                    tmp.outputStream().use { LoudnessProfileCodec.write(it, target.cacheKey, energies) }
-                    tmp.renameTo(f)
-                }
-                synchronized(memory) { memory[memoryKey(target)] = energies }
-                partial.remove(memoryKey(target))
-                _analyzed.tryEmit(target.mediaId)
-                energies
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "解析に失敗: ${target.uri}", e)
-                synchronized(failed) { failed += memoryKey(target) }
-                null
+                    },
+                    checkpoint = {
+                        if (priority == AnalysisPriority.BACKGROUND && priorityGate.awaitLowAllowed() &&
+                            synchronized(memory) { memory.containsKey(memoryKey(target)) }
+                        ) {
+                            throw AlreadyAnalyzed()
+                        }
+                    },
+                )
             }
+            withContext(Dispatchers.IO) {
+                val f = file(target)
+                val tmp = File(dir, "${target.mediaId}.tmp")
+                tmp.outputStream().use { LoudnessProfileCodec.write(it, target.cacheKey, energies) }
+                tmp.renameTo(f)
+            }
+            synchronized(memory) { memory[memoryKey(target)] = energies }
+            partial.remove(memoryKey(target))
+            _analyzed.tryEmit(target.mediaId)
+            energies
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AlreadyAnalyzed) {
+            load(target)
+        } catch (e: Exception) {
+            Log.w(TAG, "解析に失敗: ${target.uri}", e)
+            synchronized(failed) { failed += memoryKey(target) }
+            null
         }
     }
 }

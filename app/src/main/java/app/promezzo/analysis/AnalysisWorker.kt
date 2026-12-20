@@ -30,7 +30,10 @@ class AnalysisWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val tracks = MediaStoreScanner(applicationContext).scan()
         for (track in tracks) {
             if (isStopped) break
-            AnalysisRepository.analyze(AnalysisTarget(track.id.toString(), Uri.parse(track.uri), track.cacheKey))
+            AnalysisRepository.analyze(
+                AnalysisTarget(track.id.toString(), Uri.parse(track.uri), track.cacheKey),
+                AnalysisPriority.BACKGROUND,
+            )
         }
         return Result.success()
     }

@@ -21,12 +21,14 @@ class TrackDecoder(private val context: Context) {
     /**
      * @param maxBlocks このブロック数まで解析したら、曲の途中でも終える（曲の頭の部分だけの解析）。
      * @param onProgress 解析の途中結果（先頭からのブロックのエネルギー）。[AnalysisProgress] の時点で呼ばれる。
+     * @param checkpoint 処理の区切り（デコーダーとのバッファのやり取りの前）ごとに呼ばれる。ここで一時停止できる。
      * @return ブロックごとのエネルギー。音声トラックがない場合などは [IOException]。
      */
     suspend fun analyze(
         uri: Uri,
         maxBlocks: Int = Int.MAX_VALUE,
         onProgress: (FloatArray) -> Unit = {},
+        checkpoint: suspend () -> Unit = {},
     ): FloatArray {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -44,7 +46,7 @@ class TrackDecoder(private val context: Context) {
             // 別の形式なら出力形式に明記する。ラウドネスの測定には 16bit で十分な精度がある
             decoder.configure(format, null, null, 0)
             decoder.start()
-            return decode(extractor, decoder, maxBlocks, onProgress)
+            return decode(extractor, decoder, maxBlocks, onProgress, checkpoint)
         } finally {
             codec?.release()
             extractor.release()
@@ -56,6 +58,7 @@ class TrackDecoder(private val context: Context) {
         codec: MediaCodec,
         maxBlocks: Int,
         onProgress: (FloatArray) -> Unit,
+        checkpoint: suspend () -> Unit,
     ): FloatArray {
         var nextProgress = AnalysisProgress.next(0)
         val info = MediaCodec.BufferInfo()
@@ -66,6 +69,7 @@ class TrackDecoder(private val context: Context) {
         var inputDone = false
         while (true) {
             currentCoroutineContext().ensureActive()
+            checkpoint()
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(TIMEOUT_US)
                 if (index >= 0) {
