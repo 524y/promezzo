@@ -49,8 +49,8 @@ object AnalysisRepository {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 128
     }
 
-    /** 解析中の曲の途中結果 */
-    private val partial = HashMap<String, FloatArray>()
+    /** 解析中の曲の途中結果（前回より長い場合だけ更新する） */
+    private val partial = PartialResults()
 
     /** このプロセスで解析に失敗した曲（何度も解析し直さないため） */
     private val failed = HashSet<String>()
@@ -83,7 +83,13 @@ object AnalysisRepository {
     /** 解析が終わった結果、なければ途中結果を読む。どちらもなければ null。 */
     suspend fun loadProfile(target: AnalysisTarget): LoudnessProfile? {
         load(target)?.let { return LoudnessProfile(it, complete = true) }
-        return synchronized(partial) { partial[memoryKey(target)] }?.let { LoudnessProfile(it, complete = false) }
+        return partial.get(memoryKey(target))?.let { LoudnessProfile(it, complete = false) }
+    }
+
+    /** 曲がまだ解析されていないか（解析済みの曲と、このプロセスで解析に失敗した曲は false）。 */
+    suspend fun needsAnalysis(target: AnalysisTarget): Boolean {
+        if (synchronized(failed) { memoryKey(target) in failed }) return false
+        return load(target) == null
     }
 
     /** 未解析なら解析して保存する。解析済みならそれを返す。失敗したら null。 */
@@ -96,8 +102,8 @@ object AnalysisRepository {
             try {
                 val energies = withContext(analysisDispatcher) {
                     TrackDecoder(appContext).analyze(target.uri) { snapshot ->
-                        synchronized(partial) { partial[memoryKey(target)] = snapshot }
-                        _analyzed.tryEmit(target.mediaId)
+                        // 中断された曲をやり直すときは、前回の途中結果を超えるまで更新しない
+                        if (partial.update(memoryKey(target), snapshot)) _analyzed.tryEmit(target.mediaId)
                     }
                 }
                 withContext(Dispatchers.IO) {
@@ -107,7 +113,7 @@ object AnalysisRepository {
                     tmp.renameTo(f)
                 }
                 synchronized(memory) { memory[memoryKey(target)] = energies }
-                synchronized(partial) { partial.remove(memoryKey(target)) }
+                partial.remove(memoryKey(target))
                 _analyzed.tryEmit(target.mediaId)
                 energies
             } catch (e: CancellationException) {

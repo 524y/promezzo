@@ -2,6 +2,7 @@ package app.promezzo.playback
 
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import app.promezzo.analysis.AnalysisQueue
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.dsp.DspChain
@@ -11,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -20,9 +22,10 @@ import kotlinx.coroutines.withContext
  * 再生キュー（アルバム）の曲を事前解析し、ゲイン曲線を計算して [chain] に渡す。
  *
  * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（終わるまではリアルタイム AGC）。
+ *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
  * - 1 曲の解析が終わるたび、プリセットや短い強音の扱いが変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *
- * Player はメインスレッドからだけ触る。解析と計算はバックグラウンドで行う。
+ * Player と解析の順番の状態はメインスレッド（[scope]）からだけ触る。解析と計算はバックグラウンドで行う。
  */
 class CurveCoordinator(
     private val player: Player,
@@ -32,7 +35,14 @@ class CurveCoordinator(
 
     /** 現在のキューの曲（解析できない曲は null） */
     private var targets: List<AnalysisTarget?> = emptyList()
+    /** これから解析する曲（解析中の曲を含まない） */
+    private var pending: List<AnalysisTarget> = emptyList()
+    /** 解析中の曲 */
+    private var inProgress: AnalysisTarget? = null
+    /** [pending] の曲を順に解析するジョブ */
     private var analyzeJob: Job? = null
+    /** キューが変わったときに、解析の順番を決めるジョブ */
+    private var scheduleJob: Job? = null
     private val replanRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -64,6 +74,7 @@ class CurveCoordinator(
 
     fun stop() {
         player.removeListener(listener)
+        scheduleJob?.cancel()
         analyzeJob?.cancel()
     }
 
@@ -77,12 +88,37 @@ class CurveCoordinator(
         replanRequests.tryEmit(Unit)
 
         // 再生中の曲から後ろへ、その後で前の曲を解析する
-        val current = player.currentMediaItemIndex.coerceIn(0, maxOf(0, targets.size - 1))
-        val order = (current until targets.size) + (0 until current)
-        val queue = order.mapNotNull { targets.getOrNull(it) }
-        analyzeJob?.cancel()
+        val queue = targets
+        val current = player.currentMediaItemIndex
+        scheduleJob?.cancel()
+        scheduleJob = scope.launch {
+            val unanalyzed = queue.filterNotNull().filter { AnalysisRepository.needsAnalysis(it) }.toSet()
+            // ここから先は中断せずにメインスレッドで実行するので、inProgress は解析のジョブと矛盾しない
+            val plan = AnalysisQueue.plan(queue, current, inProgress) { it in unanalyzed }
+            pending = plan.pending
+            if (!plan.continueCurrent) {
+                analyzeJob?.cancel()
+                inProgress = null
+                startAnalysis()
+            }
+        }
+    }
+
+    /** [pending] の曲を先頭から 1 曲ずつ解析する。解析中に [pending] が置き換わったら、次の曲から新しい順番に従う。 */
+    private fun startAnalysis() {
         analyzeJob = scope.launch {
-            for (target in queue) AnalysisRepository.analyze(target)
+            val self = currentCoroutineContext()[Job]
+            while (true) {
+                val next = pending.firstOrNull() ?: break
+                pending = pending.drop(1)
+                inProgress = next
+                try {
+                    AnalysisRepository.analyze(next)
+                } finally {
+                    // キャンセルされた古いジョブが、新しいジョブの解析中の曲を消さないようにする
+                    if (analyzeJob === self) inProgress = null
+                }
+            }
         }
     }
 
