@@ -11,7 +11,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import app.promezzo.analysis.AnalysisRepository
 import com.google.common.util.concurrent.Futures
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
@@ -21,11 +24,14 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
+    private val scope = MainScope()
+    private var curveCoordinator: CurveCoordinator? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         DspController.init(this)
+        AnalysisRepository.init(this)
         val player = ExoPlayer.Builder(this, ProcessingRenderersFactory(this, DspController.chain))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -41,6 +47,7 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, GainResettingPlayer(player, DspController.chain))
             .setCallback(Callback())
             .build()
+        curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also { it.start() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -53,6 +60,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        curveCoordinator?.stop()
+        curveCoordinator = null
+        scope.cancel()
         session?.run {
             player.release()
             release()

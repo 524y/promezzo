@@ -20,7 +20,14 @@ data class Track(
     val sampleRate: Int? = null,
     /** 量子化ビット数。Android 14 未満、または圧縮形式などで取得できないときは null。 */
     val bitsPerSample: Int? = null,
-)
+    /** ファイルの更新日時（秒）。解析結果のキャッシュの照合に使う。 */
+    val dateModified: Long = 0,
+    /** ファイルのサイズ（バイト）。解析結果のキャッシュの照合に使う。 */
+    val size: Long = 0,
+) {
+    /** 解析結果のキャッシュの照合に使うキー。ファイルが変わると変わる。 */
+    val cacheKey: String get() = "${dateModified}_$size"
+}
 
 /** 再生の単位にするアルバム。tracks はディスク番号・トラック番号の順に並ぶ。 */
 data class Album(

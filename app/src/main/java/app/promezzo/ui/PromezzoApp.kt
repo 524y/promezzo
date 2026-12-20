@@ -49,6 +49,7 @@ import app.promezzo.LibraryState
 import app.promezzo.MainViewModel
 import app.promezzo.DspMeter
 import app.promezzo.NowPlaying
+import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
@@ -91,6 +92,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     dspMeter = dspMeter,
                     onPreset = viewModel::setPreset,
                     onProcessingEnabled = viewModel::setProcessingEnabled,
+                    onAccent = viewModel::setAccentHandling,
                 )
             }
         },
@@ -199,6 +201,7 @@ private fun NowPlayingBar(
     dspMeter: DspMeter,
     onPreset: (Preset) -> Unit,
     onProcessingEnabled: (Boolean) -> Unit,
+    onAccent: (AccentHandling) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
     var dragging by remember { mutableStateOf(false) }
@@ -239,7 +242,7 @@ private fun NowPlayingBar(
                     Icon(AppIcons.SkipNext, contentDescription = "次の曲")
                 }
             }
-            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled)
+            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled, onAccent)
         }
     }
 }
@@ -252,6 +255,7 @@ private fun DspControls(
     meter: DspMeter,
     onPreset: (Preset) -> Unit,
     onProcessingEnabled: (Boolean) -> Unit,
+    onAccent: (AccentHandling) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
@@ -271,8 +275,26 @@ private fun DspControls(
         Spacer(Modifier.width(8.dp))
         Switch(checked = settings.enabled, onCheckedChange = onProcessingEnabled)
     }
+    // 事前解析で、短い強音をどう扱うか（聴き比べて決めるための設定）
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("急な強音", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            AccentHandling.entries.forEachIndexed { index, accent ->
+                SegmentedButton(
+                    selected = settings.accent == accent,
+                    onClick = { onAccent(accent) },
+                    shape = SegmentedButtonDefaults.itemShape(index, AccentHandling.entries.size),
+                    icon = {},
+                ) {
+                    Text(accent.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
     Text(
-        "ゲイン ${formatDb(meter.agcGainDb)} ・ リミッター ${formatDb(meter.limiterGainDb)}" +
+        "ゲイン ${formatDb(meter.gainDb)}（${if (meter.usingCurve) "事前解析" else "リアルタイム"}）" +
+            " ・ リミッター ${formatDb(meter.limiterGainDb)}" +
             if (settings.enabled) "" else "（処理なしで再生中）",
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(top = 4.dp),

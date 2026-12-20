@@ -12,6 +12,8 @@ import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Track
 import app.promezzo.library.LibraryGrouping
 import app.promezzo.library.MediaStoreScanner
+import app.promezzo.analysis.AnalysisWorker
+import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
@@ -47,8 +49,10 @@ data class NowPlaying(
 
 /** 処理の現在のゲイン（表示用）。 */
 data class DspMeter(
-    val agcGainDb: Double = 0.0,
+    val gainDb: Double = 0.0,
     val limiterGainDb: Double = 0.0,
+    /** 事前解析のゲイン曲線を使っているか（false ならリアルタイム AGC） */
+    val usingCurve: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -88,7 +92,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 delay(500)
                 if (c.isPlaying) {
                     publish(c)
-                    _dspMeter.value = DspMeter(DspController.chain.agcGainDb, DspController.chain.limiterGainDb)
+                    val chain = DspController.chain
+                    _dspMeter.value = DspMeter(chain.appliedGainDb, chain.limiterGainDb, chain.usingCurve)
                 }
             }
         }
@@ -97,6 +102,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onPermissionGranted() {
         if (_library.value is LibraryState.Loaded) return
         _library.value = LibraryState.Loading
+        AnalysisWorker.schedule(getApplication())
         viewModelScope.launch {
             val tracks = scanner.scan()
             tracksById = tracks.associateBy { it.id.toString() }
@@ -123,6 +129,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPreset(preset: Preset) =
         DspController.update(getApplication(), dspSettings.value.copy(preset = preset))
+
+    fun setAccentHandling(accent: AccentHandling) =
+        DspController.update(getApplication(), dspSettings.value.copy(accent = accent))
 
     fun setProcessingEnabled(enabled: Boolean) =
         DspController.update(getApplication(), dspSettings.value.copy(enabled = enabled))

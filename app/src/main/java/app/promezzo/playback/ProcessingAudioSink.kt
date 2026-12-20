@@ -23,6 +23,7 @@ import java.nio.ByteOrder
 class ProcessingAudioSink(
     sink: AudioSink,
     private val processor: FloatProcessor,
+    private val tracker: StreamTracker,
 ) : ForwardingAudioSink(sink) {
 
     /** 処理対象の入力形式。null のときは処理せずにそのまま [sink] に渡す。 */
@@ -64,7 +65,7 @@ class ProcessingAudioSink(
         }
         // sink がバッファを一度に受け取りきれないと、呼び出し元は同じ buffer で再度呼ぶ。
         // 処理は最初の 1 回だけ行い、以降は処理済みの出力を渡し続ける。
-        val output = pendingOutput ?: process(buffer, format).also {
+        val output = pendingOutput ?: process(buffer, format, presentationTimeUs).also {
             buffer.position(buffer.limit())
             pendingOutput = it
         }
@@ -73,7 +74,8 @@ class ProcessingAudioSink(
         return consumed
     }
 
-    private fun process(buffer: ByteBuffer, format: SampleFormat): ByteBuffer {
+    private fun process(buffer: ByteBuffer, format: SampleFormat, presentationTimeUs: Long): ByteBuffer {
+        tracker.resolve(presentationTimeUs)?.let { processor.setPosition(it.mediaId, it.positionUs) }
         val sampleCount = buffer.remaining() / format.bytesPerSample
         if (samples.size < sampleCount) samples = FloatArray(sampleCount)
         PcmDecoder.decode(buffer, format, inputOrder, samples)

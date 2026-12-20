@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,6 +19,10 @@ fun Track.toMediaItem(): MediaItem =
                 .setAlbumArtist(albumArtist)
                 .setDiscNumber(discNumber)
                 .setTrackNumber(trackNumber)
+                .setExtras(Bundle().apply { putString(EXTRA_CACHE_KEY, cacheKey) })
                 .build(),
         )
         .build()
+
+/** MediaMetadata の extras に入れる、解析結果のキャッシュの照合用のキー */
+const val EXTRA_CACHE_KEY = "app.promezzo.CACHE_KEY"

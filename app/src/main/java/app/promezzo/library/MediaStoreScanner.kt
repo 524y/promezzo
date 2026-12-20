@@ -35,6 +35,8 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.MIME_TYPE,
             MediaStore.Audio.Media.BITRATE,
             MediaStore.Audio.Media.RELATIVE_PATH,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.SIZE,
             *formatColumns,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
@@ -54,6 +56,8 @@ class MediaStoreScanner(private val context: Context) {
             val mimeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
             val bitrateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.BITRATE)
             val pathCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+            val modifiedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val sampleRateCol = if (hasFormatColumns) c.getColumnIndex(MediaStore.Audio.Media.SAMPLERATE) else -1
             val bitsCol = if (hasFormatColumns) c.getColumnIndex(MediaStore.Audio.Media.BITS_PER_SAMPLE) else -1
 
@@ -77,6 +81,8 @@ class MediaStoreScanner(private val context: Context) {
                     relativePath = c.getString(pathCol),
                     sampleRate = c.positiveIntOrNull(sampleRateCol),
                     bitsPerSample = c.positiveIntOrNull(bitsCol),
+                    dateModified = c.getLong(modifiedCol),
+                    size = c.getLong(sizeCol),
                 )
             }
         }
