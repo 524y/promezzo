@@ -1,0 +1,120 @@
+package app.promezzo
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import app.promezzo.library.Album
+import app.promezzo.library.LibraryGrouping
+import app.promezzo.library.MediaStoreScanner
+import app.promezzo.playback.PlaybackService
+import app.promezzo.playback.toMediaItem
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+sealed interface LibraryState {
+    data object NeedsPermission : LibraryState
+    data object Loading : LibraryState
+    data class Loaded(val albums: List<Album>) : LibraryState
+}
+
+data class NowPlaying(
+    val title: String? = null,
+    val subtitle: String? = null,
+    val isPlaying: Boolean = false,
+    val hasMedia: Boolean = false,
+    val hasPrevious: Boolean = false,
+    val hasNext: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val scanner = MediaStoreScanner(application)
+
+    private val _library = MutableStateFlow<LibraryState>(LibraryState.NeedsPermission)
+    val library: StateFlow<LibraryState> = _library.asStateFlow()
+
+    private val _nowPlaying = MutableStateFlow(NowPlaying())
+    val nowPlaying: StateFlow<NowPlaying> = _nowPlaying.asStateFlow()
+
+    private var controller: MediaController? = null
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+    }
+
+    init {
+        viewModelScope.launch {
+            val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
+            val c = MediaController.Builder(application, token).buildAsync().await()
+            controller = c
+            c.addListener(listener)
+            publish(c)
+            // 再生位置はイベントが発生しないので定期的に反映する
+            while (isActive) {
+                delay(500)
+                if (c.isPlaying) publish(c)
+            }
+        }
+    }
+
+    fun onPermissionGranted() {
+        if (_library.value is LibraryState.Loaded) return
+        _library.value = LibraryState.Loading
+        viewModelScope.launch {
+            val albums = LibraryGrouping.groupIntoAlbums(scanner.scan())
+            _library.value = LibraryState.Loaded(albums)
+        }
+    }
+
+    fun play(album: Album, startIndex: Int) {
+        val c = controller ?: return
+        c.setMediaItems(album.tracks.map { it.toMediaItem() }, startIndex, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun togglePlayPause() {
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else c.play()
+    }
+
+    fun next() = controller?.seekToNextMediaItem()
+    fun previous() = controller?.seekToPrevious()
+    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs)
+
+    private fun publish(player: Player) {
+        val meta = player.mediaMetadata
+        _nowPlaying.update {
+            NowPlaying(
+                title = meta.title?.toString(),
+                subtitle = listOfNotNull(meta.composer, meta.artist).joinToString(" / ").ifEmpty { null },
+                isPlaying = player.isPlaying,
+                hasMedia = player.mediaItemCount > 0,
+                hasPrevious = player.mediaItemCount > 0,
+                hasNext = player.hasNextMediaItem(),
+                positionMs = player.currentPosition,
+                durationMs = player.duration.coerceAtLeast(0),
+            )
+        }
+    }
+
+    override fun onCleared() {
+        controller?.run {
+            removeListener(listener)
+            release()
+        }
+        controller = null
+    }
+}

@@ -1,0 +1,74 @@
+package app.promezzo.library
+
+import android.content.ContentUris
+import android.content.Context
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** MediaStore から端末内の音楽ファイルを読み込む。READ_MEDIA_AUDIO 権限が必要。 */
+class MediaStoreScanner(private val context: Context) {
+
+    suspend fun scan(): List<Track> = withContext(Dispatchers.IO) {
+        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.COMPOSER,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.ALBUM_ARTIST,
+            MediaStore.Audio.Media.DISC_NUMBER,
+            MediaStore.Audio.Media.CD_TRACK_NUMBER,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.BITRATE,
+            MediaStore.Audio.Media.RELATIVE_PATH,
+        )
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val tracks = mutableListOf<Track>()
+        context.contentResolver.query(collection, projection, selection, null, null)?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val composerCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.COMPOSER)
+            val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val albumArtistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ARTIST)
+            val discCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISC_NUMBER)
+            val cdTrackCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.CD_TRACK_NUMBER)
+            val trackCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val mimeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+            val bitrateCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.BITRATE)
+            val pathCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                val (legacyDisc, legacyTrack) = LibraryGrouping.splitLegacyTrack(c.getInt(trackCol))
+                tracks += Track(
+                    id = id,
+                    uri = ContentUris.withAppendedId(collection, id).toString(),
+                    title = c.getString(titleCol) ?: "",
+                    artist = c.getString(artistCol).nullIfUnknown(),
+                    composer = c.getString(composerCol).nullIfUnknown(),
+                    album = c.getString(albumCol) ?: "",
+                    albumId = c.getLong(albumIdCol),
+                    albumArtist = c.getString(albumArtistCol).nullIfUnknown(),
+                    discNumber = LibraryGrouping.parseLeadingInt(c.getString(discCol)) ?: legacyDisc,
+                    trackNumber = LibraryGrouping.parseLeadingInt(c.getString(cdTrackCol)) ?: legacyTrack,
+                    durationMs = c.getLong(durationCol),
+                    mimeType = c.getString(mimeCol),
+                    bitrate = if (c.isNull(bitrateCol)) null else c.getInt(bitrateCol),
+                    relativePath = c.getString(pathCol),
+                )
+            }
+        }
+        tracks
+    }
+
+    private fun String?.nullIfUnknown(): String? =
+        if (this.isNullOrBlank() || this == MediaStore.UNKNOWN_STRING) null else this
+}
