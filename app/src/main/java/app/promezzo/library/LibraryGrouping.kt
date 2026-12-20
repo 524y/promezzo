@@ -24,6 +24,15 @@ object LibraryGrouping {
         return track / 1000 to track % 1000
     }
 
+    /** 音楽ではないフォルダ（通知音・着信音・アラーム音）。MediaStore の IS_MUSIC が付いていることがある */
+    private val NON_MUSIC_FOLDERS = setOf("notifications", "ringtones", "alarms")
+
+    /** 一覧に出す曲か。通知音などのフォルダ（とその下のフォルダ）の曲は除く。 */
+    fun isMusic(track: Track): Boolean {
+        val top = track.relativePath.orEmpty().trim('/').substringBefore('/').lowercase()
+        return top !in NON_MUSIC_FOLDERS
+    }
+
     /**
      * 曲をアルバムにまとめる。
      *

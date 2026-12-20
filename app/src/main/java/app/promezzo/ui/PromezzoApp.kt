@@ -33,7 +33,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -56,6 +58,10 @@ import app.promezzo.dsp.Preset
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
+import app.promezzo.library.Performance
+
+/** 一覧の上部のタブ */
+private enum class LibraryTab(val label: String) { COMPOSERS("作曲家"), ALBUMS("アルバム") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,25 +70,63 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
-    // アルバムを開いて戻ったときにスクロール位置を戻せるよう、一覧の状態をここで持つ
+    var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var workKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var performanceId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 開いて戻ったときにスクロール位置を戻せるよう、一覧の状態をここで持つ
     val albumListState = rememberLazyListState()
-    val openAlbum = (library as? LibraryState.Loaded)?.albums?.find { it.key == openAlbumKey }
+    val composerListState = rememberLazyListState()
+    val workListState = rememberSaveable(composerKey, saver = LazyListState.Saver) { LazyListState() }
 
-    BackHandler(enabled = openAlbum != null) { openAlbumKey = null }
+    val loaded = library as? LibraryState.Loaded
+    val openAlbum = loaded?.albums?.find { it.key == openAlbumKey }
+    val composer = loaded?.catalog?.composers?.find { it.key == composerKey }
+    val work = composer?.works?.find { it.key == workKey }
+    val performance = work?.performances?.find { it.id == performanceId }
+
+    // 1 つ前の階層に戻る。演奏が 1 つだけの作品は演奏の一覧を飛ばしたので、作品の一覧に戻る
+    fun back() {
+        when {
+            tab == LibraryTab.ALBUMS -> openAlbumKey = null
+            performance != null -> {
+                performanceId = null
+                if (work.performances.size == 1) workKey = null
+            }
+            work != null -> workKey = null
+            else -> composerKey = null
+        }
+    }
+    val canGoBack = if (tab == LibraryTab.ALBUMS) openAlbum != null else composer != null
+    BackHandler(enabled = canGoBack) { back() }
+
+    val title = when (tab) {
+        LibraryTab.ALBUMS -> openAlbum?.title
+        LibraryTab.COMPOSERS -> work?.title ?: composer?.title()
+    } ?: "promezzo"
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(openAlbum?.title ?: "promezzo", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    if (openAlbum != null) {
-                        IconButton(onClick = { openAlbumKey = null }) {
-                            Icon(AppIcons.Back, contentDescription = "戻る")
+            Column {
+                TopAppBar(
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        if (canGoBack) {
+                            IconButton(onClick = { back() }) {
+                                Icon(AppIcons.Back, contentDescription = "戻る")
+                            }
+                        }
+                    },
+                )
+                if (loaded != null && !canGoBack) {
+                    PrimaryTabRow(selectedTabIndex = tab.ordinal) {
+                        LibraryTab.entries.forEach { t ->
+                            Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) })
                         }
                     }
-                },
-            )
+                }
+            }
         },
         bottomBar = {
             if (nowPlaying.hasMedia) {
@@ -105,12 +149,28 @@ fun PromezzoApp(viewModel: MainViewModel) {
             when (val state = library) {
                 LibraryState.NeedsPermission -> PermissionRequest(onGranted = viewModel::onPermissionGranted)
                 LibraryState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is LibraryState.Loaded ->
-                    if (openAlbum != null) {
-                        AlbumDetail(openAlbum, onPlay = { index -> viewModel.play(openAlbum, index) })
-                    } else {
-                        AlbumList(state.albums, albumListState, onOpen = { openAlbumKey = it.key })
+                is LibraryState.Loaded -> when (tab) {
+                    LibraryTab.ALBUMS ->
+                        if (openAlbum != null) {
+                            AlbumDetail(
+                                openAlbum,
+                                state.catalog.segmentsByAlbum[openAlbum.key].orEmpty(),
+                                onPlay = { index -> viewModel.play(openAlbum, index) },
+                            )
+                        } else {
+                            AlbumList(state.albums, albumListState, onOpen = { openAlbumKey = it.key })
+                        }
+                    LibraryTab.COMPOSERS -> when {
+                        performance != null -> MovementList(performance, onPlay = { index -> viewModel.play(performance, index) })
+                        work != null -> PerformanceList(work, onOpen = { performanceId = it.id })
+                        composer != null -> WorkList(composer.works, workListState, onOpen = { w ->
+                            workKey = w.key
+                            // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
+                            performanceId = w.performances.singleOrNull()?.id
+                        })
+                        else -> ComposerList(state.catalog.composers, composerListState, onOpen = { composerKey = it.key })
                     }
+                }
             }
         }
     }
@@ -169,10 +229,18 @@ private fun AlbumList(albums: List<Album>, listState: LazyListState, onOpen: (Al
     }
 }
 
+/** アルバムの曲の一覧。作品が複数あるアルバムでは、作品の名前を見出しにする（推定した作品の区切りの確認にもなる）。 */
 @Composable
-private fun AlbumDetail(album: Album, onPlay: (Int) -> Unit) {
+private fun AlbumDetail(album: Album, works: List<Performance>, onPlay: (Int) -> Unit) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
     val first = album.tracks.first()
+    // 曲の ID から、その曲で始まる作品
+    val workStarts = if (works.size > 1 || works.singleOrNull()?.segment?.fromAlbumTitle == false) {
+        works.associateBy { it.tracks.first().id }
+    } else {
+        emptyMap()
+    }
+    val movementNames = works.flatMap { p -> p.tracks.map { it.id }.zip(p.segment.movements) }.toMap()
     LazyColumn {
         item(key = "header") {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -191,27 +259,43 @@ private fun AlbumDetail(album: Album, onPlay: (Int) -> Unit) {
             }
             HorizontalDivider()
         }
-        itemsIndexed(album.tracks, key = { _, t -> t.id }) { index, track ->
-            ListItem(
-                onClick = { onPlay(index) },
-                leadingContent = {
+        album.tracks.forEachIndexed { index, track ->
+            workStarts[track.id]?.let { p ->
+                item(key = "work-${p.id}") {
                     Text(
-                        if (multiDisc) "${track.discNumber}-${track.trackNumber}" else "${track.trackNumber}",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.width(36.dp),
+                        listOfNotNull(p.segment.composer?.displayName, p.segment.title).joinToString("：")
+                            .let { if (p.segment.fromAlbumTitle) "$it（アルバム名）" else it },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                     )
-                },
-                supportingContent = {
-                    Column {
-                        Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
-                        AudioFormatLabel.of(track)?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+            item(key = track.id) {
+                ListItem(
+                    onClick = { onPlay(index) },
+                    leadingContent = {
+                        Text(
+                            if (multiDisc) "${track.discNumber}-${track.trackNumber}" else "${track.trackNumber}",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.width(36.dp),
+                        )
+                    },
+                    supportingContent = {
+                        Column {
+                            if (workStarts.isNotEmpty() && movementNames[track.id] != track.title) {
+                                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
+                            AudioFormatLabel.of(track)?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
                         }
-                    }
-                },
-                trailingContent = { Text(formatDuration(track.durationMs)) },
-            ) {
-                Text(track.title)
+                    },
+                    trailingContent = { Text(formatDuration(track.durationMs)) },
+                ) {
+                    Text(if (workStarts.isNotEmpty()) movementNames[track.id] ?: track.title else track.title)
+                }
             }
         }
     }

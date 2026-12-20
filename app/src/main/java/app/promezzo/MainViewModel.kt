@@ -4,10 +4,14 @@ import android.app.Application
 import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
+import app.promezzo.library.Catalog
+import app.promezzo.library.LibraryCatalog
+import app.promezzo.library.Performance
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Track
 import app.promezzo.library.LibraryGrouping
@@ -37,7 +41,8 @@ import kotlinx.coroutines.launch
 sealed interface LibraryState {
     data object NeedsPermission : LibraryState
     data object Loading : LibraryState
-    data class Loaded(val albums: List<Album>) : LibraryState
+    /** @param catalog 作曲家 → 作品 → 演奏 の一覧。アルバムの一覧の作品の区切りにも使う */
+    data class Loaded(val albums: List<Album>, val catalog: Catalog) : LibraryState
 }
 
 data class NowPlaying(
@@ -129,14 +134,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val tracks = scanner.scan()
             tracksById = tracks.associateBy { it.id.toString() }
-            _library.value = LibraryState.Loaded(LibraryGrouping.groupIntoAlbums(tracks))
+            val albums = LibraryGrouping.groupIntoAlbums(tracks)
+            val catalog = withContext(Dispatchers.Default) { LibraryCatalog.build(albums) }
+            _library.value = LibraryState.Loaded(albums, catalog)
             controller?.let { publish(it) }
         }
     }
 
+    /** アルバム全体を再生キューにして、[startIndex] の曲から再生する。ゲイン曲線は作品の境目で区切る。 */
     fun play(album: Album, startIndex: Int) {
+        val catalog = (_library.value as? LibraryState.Loaded)?.catalog
+        val workIds = catalog?.workIds(album)
+        playItems(album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }, startIndex)
+    }
+
+    /** 作品の 1 つの演奏（の楽章）だけを再生キューにして、[startIndex] の楽章から再生する。 */
+    fun play(performance: Performance, startIndex: Int) {
+        playItems(performance.tracks.map { it.toMediaItem(performance.id) }, startIndex)
+    }
+
+    private fun playItems(items: List<MediaItem>, startIndex: Int) {
         val c = controller ?: return
-        c.setMediaItems(album.tracks.map { it.toMediaItem() }, startIndex, 0L)
+        c.setMediaItems(items, startIndex, 0L)
         c.prepare()
         c.play()
     }

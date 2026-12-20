@@ -24,6 +24,13 @@ class LibraryGroupingTest {
     )
 
     @Test
+    fun isMusic_excludesNotificationFolders() {
+        assertEquals(false, LibraryGrouping.isMusic(track(1, "Ping", path = "Notifications/")))
+        assertEquals(false, LibraryGrouping.isMusic(track(2, "Knock", path = "Notifications/Slack/")))
+        assertEquals(true, LibraryGrouping.isMusic(track(3, "Mars", path = "Music/flac/Holst/")))
+    }
+
+    @Test
     fun parseLeadingInt_readsNumberBeforeSlash() {
         assertEquals(3, LibraryGrouping.parseLeadingInt("3/12"))
         assertEquals(7, LibraryGrouping.parseLeadingInt(" 7"))

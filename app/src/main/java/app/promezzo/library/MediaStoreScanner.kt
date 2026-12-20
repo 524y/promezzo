@@ -39,7 +39,9 @@ class MediaStoreScanner(private val context: Context) {
             MediaStore.Audio.Media.SIZE,
             *formatColumns,
         )
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        // 通知音・着信音・アラーム音は除く（フォルダによっては IS_MUSIC も付いている）
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.IS_NOTIFICATION} = 0 AND " +
+            "${MediaStore.Audio.Media.IS_RINGTONE} = 0 AND ${MediaStore.Audio.Media.IS_ALARM} = 0"
         val tracks = mutableListOf<Track>()
         context.contentResolver.query(collection, projection, selection, null, null)?.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -86,7 +88,7 @@ class MediaStoreScanner(private val context: Context) {
                 )
             }
         }
-        tracks
+        tracks.filter { LibraryGrouping.isMusic(it) }
     }
 
     private fun Cursor.positiveIntOrNull(column: Int): Int? =
