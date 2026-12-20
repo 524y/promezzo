@@ -55,6 +55,7 @@ import app.promezzo.DspMeter
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
+import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
@@ -141,6 +142,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onPreset = viewModel::setPreset,
                     onProcessingEnabled = viewModel::setProcessingEnabled,
                     onAccent = viewModel::setAccentHandling,
+                    onCeiling = viewModel::setVolumeCeiling,
                 )
             }
         },
@@ -313,6 +315,7 @@ private fun NowPlayingBar(
     onPreset: (Preset) -> Unit,
     onProcessingEnabled: (Boolean) -> Unit,
     onAccent: (AccentHandling) -> Unit,
+    onCeiling: (VolumeCeiling) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
     var dragging by remember { mutableStateOf(false) }
@@ -361,7 +364,7 @@ private fun NowPlayingBar(
                     Icon(AppIcons.SkipNext, contentDescription = "次の曲")
                 }
             }
-            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled, onAccent)
+            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled, onAccent, onCeiling)
         }
     }
 }
@@ -375,6 +378,7 @@ private fun DspControls(
     onPreset: (Preset) -> Unit,
     onProcessingEnabled: (Boolean) -> Unit,
     onAccent: (AccentHandling) -> Unit,
+    onCeiling: (VolumeCeiling) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
@@ -411,8 +415,26 @@ private fun DspControls(
             }
         }
     }
+    // 音量上限の保護：処理後の音が「目標 + N LU」を超えないよう下げる
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("音量上限", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            VolumeCeiling.entries.forEachIndexed { index, ceiling ->
+                SegmentedButton(
+                    selected = settings.ceiling == ceiling,
+                    onClick = { onCeiling(ceiling) },
+                    shape = SegmentedButtonDefaults.itemShape(index, VolumeCeiling.entries.size),
+                    icon = {},
+                ) {
+                    Text(ceiling.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
     Text(
         "ゲイン ${formatDb(meter.gainDb)}（${if (meter.usingCurve) "事前解析" else "リアルタイム"}）" +
+            (if (settings.ceiling != VolumeCeiling.OFF) " ・ 上限 ${formatDb(meter.ceilingGainDb)}" else "") +
             " ・ リミッター ${formatDb(meter.limiterGainDb)}" +
             if (settings.enabled) "" else "（処理なしで再生中）",
         style = MaterialTheme.typography.labelSmall,

@@ -48,6 +48,21 @@ class GainPlannerTest {
     }
 
     @Test
+    fun ceiling_lowersLoudPassageBelowOriginal_inAdvance() {
+        // 弱音 40 秒 → 強音（-8 LUFS）20 秒。上限 -12 LUFS なので、強音は 4 dB 下げる
+        val energies = profile(40.0 to -36.0, 20.0 to -8.0)
+        val curve = GainPlanner.planContinuous(energies, params, AccentHandling.KEEP, ceilingLufs = -12.0)
+        assertEquals(-4.0, at(curve, 50.0), 0.01)
+        // 強音が始まる時点で、すでに上限に収まるところまで下がっている
+        assertTrue("強音の開始時 ${at(curve, 40.0)}", at(curve, 40.0) < -3.0)
+        // 弱音は上限と関係なく持ち上げる
+        assertEquals(12.0, at(curve, 20.0), 0.01)
+        // 上限がなければ強音は元の音量のまま
+        val free = GainPlanner.planContinuous(energies, params, AccentHandling.KEEP)
+        assertEquals(0.0, at(free, 50.0), 0.01)
+    }
+
+    @Test
     fun sustainedLoudPassage_isPreLoweredBeforeOnset() {
         // 弱音 40 秒 → 強音 20 秒
         val curve = GainPlanner.planContinuous(profile(40.0 to -36.0, 20.0 to -14.0), params, AccentHandling.KEEP)

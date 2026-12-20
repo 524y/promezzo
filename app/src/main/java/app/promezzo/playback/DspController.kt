@@ -4,6 +4,7 @@ import android.content.Context
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.Preset
+import app.promezzo.dsp.VolumeCeiling
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +15,8 @@ data class DspSettings(
     val enabled: Boolean = true,
     /** 事前解析で、短い強音の手前でどれだけ下げておくか */
     val accent: AccentHandling = AccentHandling.BALANCED,
+    /** 音量上限の保護 */
+    val ceiling: VolumeCeiling = VolumeCeiling.LOOSE,
 )
 
 /**
@@ -27,6 +30,7 @@ object DspController {
     private const val KEY_PRESET = "preset"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_ACCENT = "accent"
+    private const val KEY_CEILING = "ceiling"
 
     val chain = DspChain()
 
@@ -46,7 +50,10 @@ object DspController {
         val accent = prefs.getString(KEY_ACCENT, null)
             ?.let { name -> AccentHandling.entries.find { it.name == name } }
             ?: AccentHandling.BALANCED
-        apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true), accent))
+        val ceiling = prefs.getString(KEY_CEILING, null)
+            ?.let { name -> VolumeCeiling.entries.find { it.name == name } }
+            ?: VolumeCeiling.LOOSE
+        apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true), accent, ceiling))
     }
 
     fun update(context: Context, settings: DspSettings) {
@@ -55,12 +62,14 @@ object DspController {
             .putString(KEY_PRESET, settings.preset.name)
             .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_ACCENT, settings.accent.name)
+            .putString(KEY_CEILING, settings.ceiling.name)
             .apply()
     }
 
     private fun apply(settings: DspSettings) {
         chain.preset = settings.preset
         chain.enabled = settings.enabled
+        chain.volumeCeiling = settings.ceiling
         _settings.value = settings
     }
 }

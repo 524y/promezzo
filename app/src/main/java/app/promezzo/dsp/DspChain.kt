@@ -3,7 +3,7 @@ package app.promezzo.dsp
 import kotlin.math.log10
 
 /**
- * 再生中の音声に適用する処理の全体（AGC → リミッター）と、処理あり/なしの切り替え。
+ * 再生中の音声に適用する処理の全体（AGC → 音量上限 → リミッター）と、処理あり/なしの切り替え。
  *
  * 切り替えは処理の再構成をせず、処理した音と元の音を [CROSSFADE_SECONDS] かけてクロスフェードする。
  * 処理なしのときも AGC の測定とリミッターは動かし続けるので、処理ありに戻した瞬間から適切なゲインで鳴る。
@@ -13,7 +13,10 @@ import kotlin.math.log10
  * 2 つの間は [CURVE_CROSSFADE_SECONDS] かけて切り替える（シーク直後は即座に切り替える）。
  * リアルタイム AGC は曲線を使う間も測定を続けるので、曲線がない曲に移っても適切なゲインから始められる。
  *
- * [preset]、[enabled]、[curves] は UI などのスレッドから変更され、次のバッファの処理から反映される。
+ * 音量上限（[volumeCeiling]）は、ゲインをかけた後の音の 400 ms ラウドネスが「目標 + [VolumeCeiling.aboveTargetLu]」を
+ * 超えないよう下げる。事前解析の曲はゲイン曲線の計算でも同じ上限を考えて前もって下げる。
+ *
+ * [preset]、[enabled]、[volumeCeiling]、[curves] は UI などのスレッドから変更され、次のバッファの処理から反映される。
  * [requestGainReset] も同様に、次のバッファの処理の前に AGC のゲインを 0 dB に戻す。
  */
 class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatProcessor {
@@ -24,6 +27,9 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     @Volatile
     var enabled: Boolean = enabled
 
+    @Volatile
+    var volumeCeiling: VolumeCeiling = VolumeCeiling.OFF
+
     /** 曲（mediaId）ごとのゲイン曲線。 */
     @Volatile
     var curves: Map<String, GainCurve> = emptyMap()
@@ -32,6 +38,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     private var gainResetRequested = false
 
     private val agc = AutoGainControl(preset.params)
+    private val ceiling = LoudnessCeiling()
     private val limiter = LookaheadLimiter(ceilingDb = -1.0)
 
     private val curveGain = CurveGain()
@@ -58,6 +65,9 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     var usingCurve: Boolean = false
         private set
 
+    /** 音量上限で下げているゲイン（dB、0 以下）。表示用。 */
+    val ceilingGainDb: Double get() = ceiling.gainDb
+
     /** リミッターのゲイン（dB、0 以下）。表示用。 */
     val limiterGainDb: Double get() = limiter.gainDb
 
@@ -82,6 +92,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
 
     override fun configure(sampleRate: Int, channelCount: Int) {
         agc.configure(sampleRate, channelCount)
+        ceiling.configure(sampleRate, channelCount)
         limiter.configure(sampleRate, channelCount)
         if (sampleRate == this.sampleRate && channelCount == this.channelCount) return
         this.sampleRate = sampleRate
@@ -107,7 +118,9 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
             gainResetRequested = false
             agc.resetGain()
         }
-        agc.params = preset.params
+        val p = preset.params
+        agc.params = p
+        ceiling.ceilingLufs = volumeCeiling.ceilingLufs(p)
         val target = if (enabled) 1f else 0f
         val n = frameCount * channelCount
 
@@ -115,6 +128,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         if (dry.size < n) dry = FloatArray(n)
         System.arraycopy(samples, 0, dry, 0, n)
         applyGain(samples, frameCount)
+        ceiling.process(samples, frameCount)
         limiter.process(samples, frameCount)
         delayDry(n)
 
@@ -187,6 +201,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
 
     override fun flush() {
         agc.flush()
+        ceiling.flush()
         limiter.flush()
         dryDelay.fill(0f)
         dryDelayPos = 0

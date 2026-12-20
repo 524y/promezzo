@@ -13,6 +13,7 @@ package app.promezzo.dsp
  *    窓はどちらも前後対称（先の音も使う）。
  * 2. それぞれ `目標 − ラウドネス` を 0 dB〜最大ブーストに制限する。ゲートより小さい音（曲間の無音など）は
  *    直前の値を保つ。長い窓のゲインから、短い窓のほうが小さい分を [AccentHandling.preLowerRatio] の割合だけ引く。
+ *    音量上限（`ceilingLufs`）があれば、400 ms ラウドネスが上限を超える部分は、超えた分だけ下げる（0 dB 未満にもなる）。
  * 3. 上げる速さを [RISE_DB_PER_SECOND] に制限する（前から順に処理）。
  * 4. 下げる速さを [FALL_DB_PER_SECOND] に制限する（後ろから順に処理）。強音の手前から少しずつ下がる。
  * 5. 1 秒の移動平均で角を丸める。
@@ -39,6 +40,7 @@ object GainPlanner {
         params: AgcParams,
         accent: AccentHandling,
         works: List<String?>? = null,
+        ceilingLufs: Double? = null,
     ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
         var start = 0
@@ -55,7 +57,7 @@ object GainPlanner {
                 if (!tracks[end - 1]!!.complete) break
             }
             val run = tracks.subList(start, end).map { it!! }
-            val gains = planContinuous(concat(run.map { it.energies }), params, accent)
+            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs)
             var offset = 0
             for ((k, t) in run.withIndex()) {
                 val n = t.energies.size
@@ -69,7 +71,12 @@ object GainPlanner {
     }
 
     /** つながった 1 本のエネルギーの列からゲイン曲線を計算する。 */
-    fun planContinuous(energy: FloatArray, params: AgcParams, accent: AccentHandling): FloatArray {
+    fun planContinuous(
+        energy: FloatArray,
+        params: AgcParams,
+        accent: AccentHandling,
+        ceilingLufs: Double? = null,
+    ): FloatArray {
         val n = energy.size
         if (n == 0) return FloatArray(0)
         val maxBoost = params.maxBoostDb.coerceAtLeast(0.0)
@@ -78,6 +85,11 @@ object GainPlanner {
         val slow = desiredGain(slidingMedian(momentary, SLOW_WINDOW_BLOCKS), params.targetLufs, maxBoost)
 
         val g = DoubleArray(n) { slow[it] - accent.preLowerRatio * maxOf(0.0, slow[it] - fast[it]) }
+        if (ceilingLufs != null) {
+            for (i in 0 until n) {
+                if (momentary[i] >= AutoGainControl.GATE_LUFS) g[i] = minOf(g[i], ceilingLufs - momentary[i])
+            }
+        }
 
         val rise = RISE_DB_PER_SECOND * LoudnessAnalyzer.BLOCK_SECONDS
         for (i in 1 until n) g[i] = minOf(g[i], g[i - 1] + rise)

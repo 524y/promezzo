@@ -180,7 +180,13 @@ class CurveCoordinator(
         val settings = DspController.settings.value
         val curves = withContext(Dispatchers.Default) {
             val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
-            val planned = GainPlanner.plan(profiles, settings.preset.params, settings.accent, currentWorks)
+            val planned = GainPlanner.plan(
+                profiles,
+                settings.preset.params,
+                settings.accent,
+                currentWorks,
+                settings.ceiling.ceilingLufs(settings.preset.params),
+            )
             buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {
                     val id = current[i]?.mediaId ?: continue

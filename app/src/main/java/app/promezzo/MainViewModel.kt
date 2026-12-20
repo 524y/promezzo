@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.Preset
+import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
@@ -66,6 +67,8 @@ data class NowPlaying(
 data class DspMeter(
     val gainDb: Double = 0.0,
     val limiterGainDb: Double = 0.0,
+    /** 音量上限で下げているゲイン（dB、0 以下） */
+    val ceilingGainDb: Double = 0.0,
     /** 事前解析のゲイン曲線を使っているか（false ならリアルタイム AGC） */
     val usingCurve: Boolean = false,
     /** ゲイン曲線上の位置と長さ（秒）。再生位置と合っているかの確認用 */
@@ -117,6 +120,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _dspMeter.value = DspMeter(
                         gainDb = chain.appliedGainDb,
                         limiterGainDb = chain.limiterGainDb,
+                        ceilingGainDb = chain.ceilingGainDb,
                         usingCurve = chain.usingCurve,
                         curvePositionSeconds = chain.curvePositionSeconds,
                         curveLengthSeconds = chain.curveLengthSeconds,
@@ -194,6 +198,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccentHandling(accent: AccentHandling) =
         DspController.update(getApplication(), dspSettings.value.copy(accent = accent))
+
+    fun setVolumeCeiling(ceiling: VolumeCeiling) =
+        DspController.update(getApplication(), dspSettings.value.copy(ceiling = ceiling))
 
     fun setProcessingEnabled(enabled: Boolean) =
         DspController.update(getApplication(), dspSettings.value.copy(enabled = enabled))
