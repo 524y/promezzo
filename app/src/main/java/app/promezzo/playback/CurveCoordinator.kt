@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import app.promezzo.analysis.AnalysisQueue
@@ -22,6 +23,7 @@ import kotlinx.coroutines.withContext
  * 再生キュー（アルバム）の曲を事前解析し、ゲイン曲線を計算して [chain] に渡す。
  *
  * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（終わるまではリアルタイム AGC）。
+ *   「次の曲」「前の曲」などで曲を移ったときも、移った先の曲から順に解析し直す。
  *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
  * - 1 曲の解析が終わるたび、プリセットや短い強音の扱いが変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *
@@ -51,6 +53,11 @@ class CurveCoordinator(
     private val listener = object : Player.Listener {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) refresh()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // ユーザーが曲を移った（自動で次の曲に進んだときは、すでに順番どおりに解析している）
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) schedule()
         }
     }
 
@@ -86,8 +93,11 @@ class CurveCoordinator(
             if (uri != null && key != null) AnalysisTarget(item.mediaId, uri, key) else null
         }
         replanRequests.tryEmit(Unit)
+        schedule()
+    }
 
-        // 再生中の曲から後ろへ、その後で前の曲を解析する
+    /** 再生中の曲から後ろへ、その後で前の曲を解析するよう、解析の順番を決め直す。 */
+    private fun schedule() {
         val queue = targets
         val current = player.currentMediaItemIndex
         scheduleJob?.cancel()

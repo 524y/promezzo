@@ -54,6 +54,13 @@ class AnalysisQueueTest {
     }
 
     @Test
+    fun skippingToNextTrackPrioritizesIt() {
+        // 曲 1 を再生中で曲 1 を解析中に、「次の曲」で曲 2 に移った。曲 1 は後で先頭からやり直す
+        val p = plan(1, "1")
+        assertEquals(AnalysisQueue.Plan(false, listOf("2", "3", "4", "5", "1")), p)
+    }
+
+    @Test
     fun trackInProgressNotInNewQueueRestarts() {
         // 別のアルバムに切り替えた
         val p = plan(0, "x", targets = listOf("a", "b"))
