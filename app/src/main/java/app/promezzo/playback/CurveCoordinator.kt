@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -25,6 +26,8 @@ import kotlinx.coroutines.withContext
  * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（終わるまではリアルタイム AGC）。
  *   「次の曲」「前の曲」などで曲を移ったときも、移った先の曲から順に解析し直す。
  *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
+ * - 再生中の曲の頭の部分の解析が済んだら、次の曲の頭の部分だけを並行して解析する
+ *   （長い曲の再生中でも、次の曲の初めからゲイン曲線を使えるように）。
  * - 1 曲の解析が終わるたび、プリセットや短い強音の扱いが変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *
  * Player と解析の順番の状態はメインスレッド（[scope]）からだけ触る。解析と計算はバックグラウンドで行う。
@@ -45,6 +48,9 @@ class CurveCoordinator(
     private var analyzeJob: Job? = null
     /** キューが変わったときに、解析の順番を決めるジョブ */
     private var scheduleJob: Job? = null
+    /** 次の曲の頭の部分を解析するジョブと、その曲 */
+    private var headJob: Job? = null
+    private var headTargetId: String? = null
     private val replanRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -56,8 +62,12 @@ class CurveCoordinator(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // ユーザーが曲を移った（自動で次の曲に進んだときは、すでに順番どおりに解析している）
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) schedule()
+            // ユーザーが曲を移ったときは移った先の曲を優先し、自動で次の曲に進んだときは新しい次の曲の頭を解析する
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            ) {
+                schedule()
+            }
         }
     }
 
@@ -84,6 +94,7 @@ class CurveCoordinator(
         player.removeListener(listener)
         scheduleJob?.cancel()
         analyzeJob?.cancel()
+        headJob?.cancel()
     }
 
     private fun refresh() {
@@ -107,11 +118,35 @@ class CurveCoordinator(
             // ここから先は中断せずにメインスレッドで実行するので、inProgress は解析のジョブと矛盾しない
             val plan = AnalysisQueue.plan(queue, current, inProgress) { it in unanalyzed }
             pending = plan.pending
+            val fullTarget = if (plan.continueCurrent) inProgress else plan.pending.firstOrNull()
             if (!plan.continueCurrent) {
                 analyzeJob?.cancel()
                 inProgress = null
                 startAnalysis()
             }
+            val head = AnalysisQueue.headTarget(
+                queue, current, fullTarget, { it in unanalyzed }, AnalysisRepository::partialBlocks,
+            )
+            scheduleHead(queue.getOrNull(current), head)
+        }
+    }
+
+    /**
+     * 再生中の曲（[current]）の頭の部分の解析が済むのを待ってから、次の曲（[next]）の頭の部分を解析する。
+     * 同じ曲の頭の部分をすでに解析中（または待機中）なら、そのまま続ける。
+     */
+    private fun scheduleHead(current: AnalysisTarget?, next: AnalysisTarget?) {
+        if (next != null && next.mediaId == headTargetId && headJob?.isActive == true) return
+        headJob?.cancel()
+        headTargetId = next?.mediaId
+        if (next == null) return
+        headJob = scope.launch {
+            while (true) {
+                val needs = current != null && AnalysisRepository.needsAnalysis(current)
+                if (AnalysisQueue.isHeadReady(current, { needs }, AnalysisRepository::partialBlocks)) break
+                delay(HEAD_POLL_MS)
+            }
+            AnalysisRepository.analyzeHead(next, AnalysisQueue.HEAD_BLOCKS)
         }
     }
 
@@ -147,5 +182,9 @@ class CurveCoordinator(
             }
         }
         chain.curves = curves
+    }
+
+    private companion object {
+        const val HEAD_POLL_MS = 250L
     }
 }

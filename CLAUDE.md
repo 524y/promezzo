@@ -90,6 +90,17 @@ promezzo-10 では次の 2 つの対策を入れた。どちらが効いたの�
 - キューが変わったとき、新しい順番で最初に解析する曲がすでに解析中なら中断せずに続け、残りの曲は新しい順番で解析する
   （`AnalysisQueue`、`CurveCoordinator`）。未解析の別の曲を選んだ場合は、その曲を先に解析する。
 
+### 手動で曲を切り替えたときの解析の待機など（promezzo-13 で実装・未確認）
+
+ローカルセッションからの依頼で、次を実装した。実機での確認はまだ。
+
+- 再生中に手動で曲を切り替えたとき（曲の選択、次の曲、前の曲）も、ゲイン曲線がまだなければ再生を止めて最大 2 秒待つ
+  （`PlayGate`、`GainResettingPlayer`）。
+- 「次の曲」「前の曲」で移った曲を優先して解析する（`CurveCoordinator` の onMediaItemTransition）。
+- 最初の途中結果を曲の 20 秒分で出す（`AnalysisProgress`）。
+- 次の曲の頭の 60 秒分を、再生中の曲の頭の解析の後に別のスレッドで解析する（`AnalysisQueue.headTarget`、
+  `AnalysisRepository.analyzeHead`）。
+
 ## 実機を PC につないで確認する手順
 
 PC で動くセッション（Claude デスクトップアプリ、または `claude remote-control`）で作業する場合：

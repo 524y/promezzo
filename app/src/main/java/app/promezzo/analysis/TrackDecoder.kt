@@ -19,10 +19,15 @@ import kotlin.math.pow
 class TrackDecoder(private val context: Context) {
 
     /**
+     * @param maxBlocks このブロック数まで解析したら、曲の途中でも終える（曲の頭の部分だけの解析）。
      * @param onProgress 解析の途中結果（先頭からのブロックのエネルギー）。[AnalysisProgress] の時点で呼ばれる。
      * @return ブロックごとのエネルギー。音声トラックがない場合などは [IOException]。
      */
-    suspend fun analyze(uri: Uri, onProgress: (FloatArray) -> Unit = {}): FloatArray {
+    suspend fun analyze(
+        uri: Uri,
+        maxBlocks: Int = Int.MAX_VALUE,
+        onProgress: (FloatArray) -> Unit = {},
+    ): FloatArray {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -39,14 +44,19 @@ class TrackDecoder(private val context: Context) {
             // 別の形式なら出力形式に明記する。ラウドネスの測定には 16bit で十分な精度がある
             decoder.configure(format, null, null, 0)
             decoder.start()
-            return decode(extractor, decoder, onProgress)
+            return decode(extractor, decoder, maxBlocks, onProgress)
         } finally {
             codec?.release()
             extractor.release()
         }
     }
 
-    private suspend fun decode(extractor: MediaExtractor, codec: MediaCodec, onProgress: (FloatArray) -> Unit): FloatArray {
+    private suspend fun decode(
+        extractor: MediaExtractor,
+        codec: MediaCodec,
+        maxBlocks: Int,
+        onProgress: (FloatArray) -> Unit,
+    ): FloatArray {
         var nextProgress = AnalysisProgress.next(0)
         val info = MediaCodec.BufferInfo()
         var analyzer: LoudnessAnalyzer? = null
@@ -98,6 +108,11 @@ class TrackDecoder(private val context: Context) {
                 }
             }
             codec.releaseOutputBuffer(index, false)
+            if (analyzer.blocksAnalyzed >= maxBlocks) {
+                val head = analyzer.snapshot()
+                validate(head)
+                return head
+            }
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
         val energies = analyzer?.finish() ?: FloatArray(0)

@@ -71,4 +71,48 @@ class AnalysisQueueTest {
     fun emptyQueue() {
         assertEquals(AnalysisQueue.Plan(false, emptyList<String>()), plan(0, "3", targets = emptyList()))
     }
+
+    private fun head(
+        currentIndex: Int,
+        inProgress: String?,
+        analyzed: Set<String> = emptySet(),
+        blocks: Map<String, Int> = emptyMap(),
+        targets: List<String?> = album,
+    ) = AnalysisQueue.headTarget(targets, currentIndex, inProgress, { it !in analyzed }, { blocks[it] ?: 0 })
+
+    @Test
+    fun headTargetIsNextTrack() {
+        // 曲 2 を再生中で、曲 2 の全体を解析中
+        assertEquals("3", head(1, "2", analyzed = setOf("1")))
+    }
+
+    @Test
+    fun noHeadTargetWhenNextIsAnalyzedOrInProgress() {
+        assertEquals(null, head(1, "2", analyzed = setOf("3")))
+        // 再生中の曲が解析済みで、全体の解析がすでに次の曲に進んでいる
+        assertEquals(null, head(1, "3", analyzed = setOf("2")))
+    }
+
+    @Test
+    fun noHeadTargetWhenHeadAlreadyAnalyzed() {
+        assertEquals(null, head(1, "2", blocks = mapOf("3" to AnalysisQueue.HEAD_BLOCKS)))
+        // 途中結果が頭の長さに足りなければ、頭を解析する
+        assertEquals("3", head(1, "2", blocks = mapOf("3" to 300)))
+    }
+
+    @Test
+    fun noHeadTargetAtEndOfQueueOrUnanalyzableNext() {
+        assertEquals(null, head(4, "5"))
+        assertEquals(null, head(0, "a", targets = listOf("a", null, "c")))
+    }
+
+    @Test
+    fun headOfNextWaitsForHeadOfCurrent() {
+        val needs = { _: String -> true }
+        assertEquals(false, AnalysisQueue.isHeadReady("2", needs, { 300 }))
+        assertEquals(true, AnalysisQueue.isHeadReady("2", needs, { AnalysisQueue.HEAD_BLOCKS }))
+        // 再生中の曲が解析済み・解析に失敗した・解析できない場合は待たない
+        assertEquals(true, AnalysisQueue.isHeadReady("2", { false }, { 0 }))
+        assertEquals(true, AnalysisQueue.isHeadReady(null, needs, { 0 }))
+    }
 }

@@ -44,6 +44,14 @@ object AnalysisRepository {
         }, "promezzo-analysis")
     }.asCoroutineDispatcher()
 
+    /** 曲の頭の部分だけの解析（[analyzeHead]）のスレッド。全体の解析と並行して動かす。 */
+    private val headDispatcher = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "promezzo-analysis-head")
+    }.asCoroutineDispatcher()
+
     /** 読み込んだ結果のキャッシュ（直近の数アルバム分） */
     private val memory = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 128
@@ -90,6 +98,35 @@ object AnalysisRepository {
     suspend fun needsAnalysis(target: AnalysisTarget): Boolean {
         if (synchronized(failed) { memoryKey(target) in failed }) return false
         return load(target) == null
+    }
+
+    /** 解析中の曲の途中結果のブロック数。途中結果がなければ 0。 */
+    fun partialBlocks(target: AnalysisTarget): Int = partial.get(memoryKey(target))?.size ?: 0
+
+    /**
+     * 曲の頭の [blocks] ブロックだけを解析し、途中結果として記録する（保存はしない）。
+     * 次の曲の初めの部分のゲイン曲線を、再生中の曲の解析が終わる前に用意するため。
+     *
+     * 全体の解析（[analyze]）とは別のスレッドで並行して動かす。後で全体の解析を始めても、その途中結果が
+     * ここで記録した長さを超えるまでは、ここでの結果が使われる。失敗しても [analyze] で解析し直す。
+     */
+    suspend fun analyzeHead(target: AnalysisTarget, blocks: Int) {
+        if (!needsAnalysis(target) || partialBlocks(target) >= blocks) return
+        val key = memoryKey(target)
+        try {
+            val head = withContext(headDispatcher) {
+                TrackDecoder(appContext).analyze(target.uri, maxBlocks = blocks) { snapshot ->
+                    if (partial.update(key, snapshot)) _analyzed.tryEmit(target.mediaId)
+                }
+            }
+            if (partial.update(key, head)) _analyzed.tryEmit(target.mediaId)
+            // 並行して全体の解析が終わっていたら、途中結果は不要
+            if (synchronized(memory) { memory.containsKey(key) }) partial.remove(key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "頭の部分の解析に失敗: ${target.uri}", e)
+        }
     }
 
     /** 未解析なら解析して保存する。解析済みならそれを返す。失敗したら null。 */

@@ -9,6 +9,12 @@ package app.promezzo.analysis
 object AnalysisQueue {
 
     /**
+     * 次の曲の頭の部分として先に解析するブロック数（60 秒分）。
+     * 途中結果の最後の 15 秒は使わないので、次の曲の初めの 45 秒分のゲイン曲線ができる。
+     */
+    const val HEAD_BLOCKS = 600
+
+    /**
      * @param continueCurrent 解析中の曲を中断せずに続けるか。false なら中断して [pending] の先頭から解析する。
      * @param pending これから解析する曲（[continueCurrent] が true なら、解析中の曲を含まない）。
      */
@@ -37,4 +43,37 @@ object AnalysisQueue {
             Plan(continueCurrent = false, pending = pending)
         }
     }
+
+    /**
+     * 頭の部分だけを先に解析する曲（再生中の曲の次の曲）。解析の順番は
+     * 「再生中の曲の頭 → 次の曲の頭 → 再生中の曲の残り → 次の曲の残り」とし、
+     * 次の曲の頭は、再生中の曲の頭（[headBlocks] ブロック）の解析が済んでから解析する（[isHeadReady]）。
+     *
+     * 次の曲がない、解析済み、全体の解析中（[inProgress]）、頭の部分の途中結果がすでにある場合は null。
+     *
+     * @param analyzedBlocks 曲の途中結果のブロック数
+     */
+    fun <T : Any> headTarget(
+        targets: List<T?>,
+        currentIndex: Int,
+        inProgress: T?,
+        needsAnalysis: (T) -> Boolean,
+        analyzedBlocks: (T) -> Int,
+        headBlocks: Int = HEAD_BLOCKS,
+    ): T? {
+        val next = targets.getOrNull(currentIndex + 1) ?: return null
+        if (next == inProgress || next == targets.getOrNull(currentIndex)) return null
+        if (!needsAnalysis(next) || analyzedBlocks(next) >= headBlocks) return null
+        return next
+    }
+
+    /**
+     * 再生中の曲（[current]）の頭の解析が済んだか。解析できない曲、解析済みの曲、解析に失敗した曲も true。
+     */
+    fun <T : Any> isHeadReady(
+        current: T?,
+        needsAnalysis: (T) -> Boolean,
+        analyzedBlocks: (T) -> Int,
+        headBlocks: Int = HEAD_BLOCKS,
+    ): Boolean = current == null || !needsAnalysis(current) || analyzedBlocks(current) >= headBlocks
 }
