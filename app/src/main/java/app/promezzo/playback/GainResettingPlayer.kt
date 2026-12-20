@@ -17,8 +17,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 曲が切り替わったことを知らせるイベントは、新しい曲の音の処理が始まった後に届くことがある。
  * そのため、イベントではなく操作を受け取った時点でリセットを要求する。
  *
- * また、再生を始めるときに、その曲のゲイン曲線がまだなければ（解析中なら）、最大 [PLAY_WAIT_MS] だけ
- * 待ってから再生する。曲の初めの部分の解析は短時間で終わるので、初めからゲイン曲線で再生できる。
+ * また、再生を始めるとき（play）と、再生中にユーザーが曲を切り替えたときに、その曲のゲイン曲線がまだなければ
+ * （解析中なら）、音を出さずに最大 [PLAY_WAIT_MS] だけ待ってから再生する（判断は [PlayGate]）。
+ * 曲の初めの部分の解析は短時間で終わるので、初めからゲイン曲線で再生できる。
+ * 上限時間を過ぎたらリアルタイム AGC で再生する。自動で次の曲に進むときは待たない（ギャップレス再生を保つ）。
  */
 class GainResettingPlayer(
     player: Player,
@@ -29,36 +31,70 @@ class GainResettingPlayer(
     /** ゲイン曲線の準備ができているかを調べる。CurveCoordinator を作った後に設定する。 */
     var curveCoordinator: CurveCoordinator? = null
 
-    private var pendingPlay: Job? = null
+    private val gate = PlayGate()
+    private var waitJob: Job? = null
 
-    private fun reset() {
-        pendingPlay?.cancel()
+    /** 現在の曲のゲイン曲線があるか。解析できない曲（待っても曲線ができない）も true。 */
+    private fun curveReady(): Boolean {
+        val coordinator = curveCoordinator ?: return true
+        val item = currentMediaItem ?: return true
+        return coordinator.hasCurve(item.mediaId) || !coordinator.canAnalyze(item)
+    }
+
+    /**
+     * ユーザーによる曲の切り替え。ゲインのリセットを要求し、切り替えた先の曲で再生を待つかを判断する。
+     *
+     * 待つ場合は切り替えた直後に再生を止める。Player への操作は再生スレッドに順に届き、
+     * 新しい曲の音の処理は切り替えの後に予約されるので、新しい曲の音が出る前に止まる。
+     */
+    private inline fun manualSwitch(switch: () -> Unit) {
+        val wantsToPlay = gate.wantsToPlay(playWhenReady)
+        waitJob?.cancel()
         chain.requestGainReset()
+        switch()
+        perform(gate.afterManualSwitch(wantsToPlay, playWhenReady, curveReady()))
+    }
+
+    private fun perform(action: PlayGate.Action) {
+        when (action) {
+            PlayGate.Action.NONE -> Unit
+            PlayGate.Action.PLAY -> super.play()
+            PlayGate.Action.PAUSE_AND_WAIT -> {
+                super.pause()
+                startWait()
+            }
+            PlayGate.Action.WAIT -> startWait()
+        }
+    }
+
+    private fun startWait() {
+        waitJob?.cancel()
+        val coordinator = curveCoordinator
+        val id = currentMediaItem?.mediaId
+        waitJob = scope.launch {
+            if (coordinator != null && id != null) {
+                withTimeoutOrNull(PLAY_WAIT_MS) {
+                    while (!coordinator.hasCurve(id)) delay(POLL_MS)
+                }
+            }
+            perform(gate.onWaitEnded())
+        }
     }
 
     override fun play() {
-        pendingPlay?.cancel()
-        val coordinator = curveCoordinator
-        val id = currentMediaItem?.mediaId
-        if (coordinator == null || id == null || coordinator.hasCurve(id) || !coordinator.canAnalyze(id)) {
-            super.play()
-            return
-        }
-        pendingPlay = scope.launch {
-            withTimeoutOrNull(PLAY_WAIT_MS) {
-                while (!coordinator.hasCurve(id)) delay(POLL_MS)
-            }
-            super.play()
-        }
+        waitJob?.cancel()
+        perform(gate.onPlay(curveReady()))
     }
 
     override fun pause() {
-        pendingPlay?.cancel()
+        waitJob?.cancel()
+        gate.onPause()
         super.pause()
     }
 
     override fun stop() {
-        pendingPlay?.cancel()
+        waitJob?.cancel()
+        gate.onPause()
         super.stop()
     }
 
@@ -68,53 +104,59 @@ class GainResettingPlayer(
     }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>) {
-        reset(); super.setMediaItems(mediaItems)
+        manualSwitch { super.setMediaItems(mediaItems) }
     }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
-        reset(); super.setMediaItems(mediaItems, resetPosition)
+        manualSwitch { super.setMediaItems(mediaItems, resetPosition) }
     }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
-        reset(); super.setMediaItems(mediaItems, startIndex, startPositionMs)
+        manualSwitch { super.setMediaItems(mediaItems, startIndex, startPositionMs) }
     }
 
     override fun setMediaItem(mediaItem: MediaItem) {
-        reset(); super.setMediaItem(mediaItem)
+        manualSwitch { super.setMediaItem(mediaItem) }
     }
 
     override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
-        reset(); super.setMediaItem(mediaItem, startPositionMs)
+        manualSwitch { super.setMediaItem(mediaItem, startPositionMs) }
     }
 
     override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
-        reset(); super.setMediaItem(mediaItem, resetPosition)
+        manualSwitch { super.setMediaItem(mediaItem, resetPosition) }
     }
 
     override fun seekToNext() {
-        reset(); super.seekToNext()
+        manualSwitch { super.seekToNext() }
     }
 
     override fun seekToNextMediaItem() {
-        reset(); super.seekToNextMediaItem()
+        manualSwitch { super.seekToNextMediaItem() }
     }
 
     /** 再生位置によっては同じ曲の先頭に戻るが、その場合も聴き直しとしてリセットする。 */
     override fun seekToPrevious() {
-        reset(); super.seekToPrevious()
+        manualSwitch { super.seekToPrevious() }
     }
 
     override fun seekToPreviousMediaItem() {
-        reset(); super.seekToPreviousMediaItem()
+        manualSwitch { super.seekToPreviousMediaItem() }
     }
 
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-        if (mediaItemIndex != currentMediaItemIndex) reset()
-        super.seekTo(mediaItemIndex, positionMs)
+        if (mediaItemIndex != currentMediaItemIndex) {
+            manualSwitch { super.seekTo(mediaItemIndex, positionMs) }
+        } else {
+            super.seekTo(mediaItemIndex, positionMs)
+        }
     }
 
     override fun seekToDefaultPosition(mediaItemIndex: Int) {
-        if (mediaItemIndex != currentMediaItemIndex) reset()
-        super.seekToDefaultPosition(mediaItemIndex)
+        if (mediaItemIndex != currentMediaItemIndex) {
+            manualSwitch { super.seekToDefaultPosition(mediaItemIndex) }
+        } else {
+            super.seekToDefaultPosition(mediaItemIndex)
+        }
     }
 }

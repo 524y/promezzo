@@ -76,8 +76,9 @@ class CurveCoordinator(
     /** 曲（[mediaId]）のゲイン曲線が、解析が途中のものも含めて用意できているか。 */
     fun hasCurve(mediaId: String): Boolean = chain.curves.containsKey(mediaId)
 
-    /** 曲（[mediaId]）を解析できるか（キューにあり、ファイルの情報がそろっている）。 */
-    fun canAnalyze(mediaId: String): Boolean = targets.any { it?.mediaId == mediaId }
+    /** 曲を解析できるか（ファイルの情報がそろっている）。キューが変わる前でも判断できるよう、MediaItem で調べる。 */
+    fun canAnalyze(item: MediaItem): Boolean =
+        item.localConfiguration?.uri != null && item.mediaMetadata.extras?.getString(EXTRA_CACHE_KEY) != null
 
     fun stop() {
         player.removeListener(listener)
