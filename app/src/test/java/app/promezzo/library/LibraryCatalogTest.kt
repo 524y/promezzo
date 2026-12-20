@@ -1,0 +1,82 @@
+package app.promezzo.library
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryCatalogTest {
+
+    private var nextId = 1L
+
+    private fun album(
+        key: String,
+        titles: List<String>,
+        composer: String? = null,
+        artist: String? = null,
+        durations: List<Long> = titles.indices.map { 60_000L * (it + 1) },
+        sampleRate: Int? = 44100,
+        bits: Int? = 16,
+    ) = Album(
+        key = key, title = key, artist = artist,
+        tracks = titles.mapIndexed { i, t ->
+            Track(
+                id = nextId++, uri = "u", title = t, artist = artist, composer = composer, album = key, albumId = 1,
+                albumArtist = null, discNumber = 1, trackNumber = i + 1, durationMs = durations[i], mimeType = "audio/flac",
+                bitrate = null, relativePath = "Music/$key/", sampleRate = sampleRate, bitsPerSample = bits,
+            )
+        },
+    )
+
+    @Test
+    fun mergesSameWorkAcrossAlbumsAndLanguages() {
+        val a = album("A", listOf("Symphony #5 In C Minor, Op. 67 - 1. Allegro", "Symphony #5 In C Minor, Op. 67 - 2. Andante"),
+            composer = "Ludwig van Beethoven", artist = "Karajan")
+        val b = album("B", listOf("交響曲第5番 ハ短調 作品67 第1楽章", "交響曲第5番 ハ短調 作品67 第2楽章"), artist = "ベートーヴェン",
+            durations = listOf(500_000, 560_000))
+        val c = album("C", listOf("Symphony No. 6 in F, Op. 68: I. Allegro", "Symphony No. 6 in F, Op. 68: II. Andante"),
+            composer = "Beethoven")
+        val catalog = LibraryCatalog.build(listOf(a, b, c))
+        val works = catalog.composers.single().works
+        assertEquals(2, works.size)
+        assertEquals(setOf("A", "B"), works.first { it.title.contains("5") }.performances.map { it.album.key }.toSet())
+    }
+
+    @Test
+    fun excerptsAreNotTheWork() {
+        assertFalse(LibraryCatalog.sameWork("Ode to Ludwig (based on Ode to Joy from Symphony No. 9)", "交響曲第9番 ニ短調 作品125"))
+        assertFalse(LibraryCatalog.sameWork("「アルルの女」 第1組曲", "「カルメン」 第1組曲"))
+        assertTrue(LibraryCatalog.sameWork("ヴァイオリン協奏曲 ニ長調 作品35", "Violin Concerto in D, Op. 35"))
+    }
+
+    @Test
+    fun infersComposerFromSameCatalogNumberInAnotherAlbum() {
+        val known = album("K", listOf("Beethoven: Symphony #5 In C Minor, Op. 67 - 1. Allegro"), composer = "Beethoven")
+        val unknown = album("U", listOf("Symphonie No. 5 c-Moll, Op. 67: I. Allegro con brio", "Symphonie No. 5 c-Moll, Op. 67: II. Andante"),
+            artist = "Berliner Philharmoniker")
+        val catalog = LibraryCatalog.build(listOf(known, unknown))
+        assertEquals(1, catalog.composers.size)
+        assertEquals(2, catalog.composers.single().works.single().performances.size)
+    }
+
+    @Test
+    fun duplicateRecordingsAreShownOncePreferringHiRes() {
+        val titles = listOf("Symphony No. 9 in E Minor, Op.95: I. Adagio", "Symphony No. 9 in E Minor, Op.95: II. Largo")
+        val cd = album("CD", titles, composer = "Dvorak", durations = listOf(600_000, 720_000))
+        val hd = album("HD", titles, composer = "Dvorak", durations = listOf(600_900, 719_500), sampleRate = 96000, bits = 24)
+        val catalog = LibraryCatalog.build(listOf(cd, hd))
+        assertEquals(listOf("HD"), catalog.composers.single().works.single().performances.map { it.album.key })
+        // アルバムの作品の区切りは両方とも残る
+        assertEquals(setOf("CD", "HD"), catalog.segmentsByAlbum.keys)
+    }
+
+    @Test
+    fun unknownComposerIsLastAndWorkIdsFollowSegments() {
+        val pop = album("Pop", listOf("Love me do", "Please please me", "From me to you"), artist = "The Beatles")
+        val classic = album("Planets", listOf("Mars", "Venus", "Mercury"), composer = "Gustav Holst")
+        val catalog = LibraryCatalog.build(listOf(pop, classic))
+        assertEquals(listOf("ホルスト", null), catalog.composers.map { it.composer?.displayName })
+        val ids = catalog.workIds(classic)
+        assertEquals(1, ids.distinct().size)
+    }
+}
