@@ -43,7 +43,8 @@ sealed interface LibraryState {
 data class NowPlaying(
     val title: String? = null,
     val subtitle: String? = null,
-    val isPlaying: Boolean = false,
+    /** 再生ボタンを「一時停止」の表示にするか（再生中のほか、曲線ができるのを待っている間や読み込み中も true） */
+    val showsPause: Boolean = false,
     val hasMedia: Boolean = false,
     val hasPrevious: Boolean = false,
     val hasNext: Boolean = false,
@@ -142,8 +143,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        if (showsPause(c)) c.pause() else c.play()
     }
+
+    /**
+     * 再生ボタンを「一時停止」の表示にするか。isPlaying ではなく playWhenReady で判断する
+     * （曲線ができるのを待っている間や読み込み中も、再生する意図があれば「一時停止」にし、押したら止められるように）。
+     */
+    private fun showsPause(player: Player): Boolean =
+        player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE
 
     fun next() = controller?.seekToNextMediaItem()
     fun previous() = controller?.seekToPrevious()
@@ -178,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             NowPlaying(
                 title = meta.title?.toString(),
                 subtitle = listOfNotNull(meta.composer, meta.artist).joinToString(" / ").ifEmpty { null },
-                isPlaying = player.isPlaying,
+                showsPause = showsPause(player),
                 hasMedia = player.mediaItemCount > 0,
                 hasPrevious = player.mediaItemCount > 0,
                 hasNext = player.hasNextMediaItem(),

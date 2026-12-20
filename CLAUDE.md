@@ -125,14 +125,19 @@ promezzo-14 の実機確認（USB で充電中）：曲を選んでから再生�
 - 次の曲の頭の解析は全体の解析と並行して約 1.3 秒で終わり、「次の曲」で移ると約 0.13 秒で曲線 0:45 以上で再生が始まった。
 - 再生中の曲の曲線は、通常の再生中は常に再生位置より先にあった。
 
-## 未解決の問題
+### 待っている間、画面の再生／一時停止ボタンで再生を止められない（promezzo-13 の実機確認で発見、promezzo-16 で対策・未確認）
 
-### 待っている間、画面の再生／一時停止ボタンで再生を止められない（promezzo-13 の実機確認で発見）
+曲線ができるのを待っている間は Player が一時停止しているので isPlaying が false になり、画面のボタンは「再生」の表示だった。
+押すと `MainViewModel.togglePlayPause` が play() を呼ぶので、待つのをやめずに待ち時間が最初からやり直しになっていた。
 
-曲線ができるのを待っている間は Player が一時停止しているので、isPlaying が false になり、画面のボタンは「再生」の表示になる。
-押すと `MainViewModel.togglePlayPause` が pause() ではなく play() を呼ぶので、待つのをやめずに、待ち時間（最大 2 秒）が
-最初からやり直しになる。待ち時間は実測で約 0.6 秒なので影響は小さい。通知やロック画面のボタンも同じ状態になると考えられる（未確認）。
-案：待っている間であることをコントローラーに伝え、ボタンを「一時停止」の表示にして、押したら pause() を呼ぶ。
+対策：待っている間は、コントローラー（画面、通知、ロック画面）に playWhenReady を true と伝える（`PlayGate.reportedPlayWhenReady`、
+`GainResettingPlayer.getPlayWhenReady`）。画面のボタンは isPlaying ではなく playWhenReady で表示と動作を決める（`MainViewModel.showsPause`）。
+
+- MediaSession は onPlayWhenReadyChanged の引数の値を PlayerInfo に取り込む（Media3 1.11.1 の
+  `MediaSessionImpl$PlayerListener`）。そのため getter だけでなく、listener に届けるイベントも合わせる（`PlayWhenReadyFilter`）。
+- Player.Listener のメソッドはすべて Java の default メソッドで、Kotlin の委譲（by）では転送されない
+  （生成されたクラスを javap で確認した）。`PlayWhenReadyFilter` は全メソッドを明示的に転送している。
+  Media3 を更新して Player.Listener にメソッドが増えたら、転送を追加すること。
 
 ## 実機を PC につないで確認する手順
 

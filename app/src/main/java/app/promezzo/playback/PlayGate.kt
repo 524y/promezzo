@@ -36,6 +36,13 @@ class PlayGate {
         return if (curveReady) Action.PLAY else Action.WAIT
     }
 
+    /**
+     * コントローラー（画面、通知、ロック画面）に伝える playWhenReady。
+     * 待っている間は Player を止めているが、再生する意図があるので true にする。
+     * ボタンが「一時停止」の表示になり、押すと pause が呼ばれて待つのをやめる。
+     */
+    fun reportedPlayWhenReady(playerPlayWhenReady: Boolean): Boolean = playerPlayWhenReady || waiting
+
     /** 曲を切り替える直前に呼び、切り替えた後も再生する意図があるかを返す。 */
     fun wantsToPlay(playWhenReady: Boolean): Boolean = playWhenReady || waiting
 

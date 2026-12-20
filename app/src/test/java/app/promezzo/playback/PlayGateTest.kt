@@ -75,4 +75,25 @@ class PlayGateTest {
         assertEquals(Action.WAIT, g.afterManualSwitch(wants, playWhenReady = false, curveReady = false))
         assertEquals(Action.PLAY, g.onWaitEnded())
     }
+
+    @Test
+    fun reportsPlayWhenReadyWhileWaiting() {
+        val g = PlayGate()
+        assertFalse(g.reportedPlayWhenReady(false))
+        // 再生中に曲線のない曲へ切り替えて、Player を止めて待っている
+        g.afterManualSwitch(g.wantsToPlay(true), playWhenReady = true, curveReady = false)
+        assertTrue(g.reportedPlayWhenReady(false))
+        // 待っている間に一時停止すると、再生する意図はなくなる
+        g.onPause()
+        assertFalse(g.reportedPlayWhenReady(false))
+    }
+
+    @Test
+    fun reportsPlayWhenReadyAfterWaitEnds() {
+        val g = PlayGate()
+        g.onPlay(curveReady = false)
+        assertTrue(g.reportedPlayWhenReady(false))
+        g.onWaitEnded()
+        assertTrue(g.reportedPlayWhenReady(true))
+    }
 }

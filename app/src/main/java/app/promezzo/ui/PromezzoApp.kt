@@ -271,7 +271,7 @@ private fun NowPlayingBar(
                     Icon(AppIcons.SkipPrevious, contentDescription = "前の曲")
                 }
                 IconButton(onClick = onPlayPause) {
-                    Icon(if (state.isPlaying) AppIcons.Pause else AppIcons.Play, contentDescription = if (state.isPlaying) "一時停止" else "再生")
+                    Icon(if (state.showsPause) AppIcons.Pause else AppIcons.Play, contentDescription = if (state.showsPause) "一時停止" else "再生")
                 }
                 IconButton(onClick = onNext, enabled = state.hasNext) {
                     Icon(AppIcons.SkipNext, contentDescription = "次の曲")
