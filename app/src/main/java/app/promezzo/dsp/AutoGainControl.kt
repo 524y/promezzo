@@ -84,6 +84,19 @@ class AutoGainControl(params: AgcParams) : FloatProcessor {
     }
 
     override fun process(samples: FloatArray, frameCount: Int) {
+        run(samples, frameCount, null)
+    }
+
+    /**
+     * 測定だけを行い、フレームごとのゲイン（線形）を [gains] に書き込む。[samples] は変更しない。
+     * 事前解析のゲイン曲線を使う間も、この関数で測定を続け、曲線がない曲に移ったときに備える。
+     */
+    fun computeGains(samples: FloatArray, frameCount: Int, gains: FloatArray) {
+        run(samples, frameCount, gains)
+    }
+
+    /** [gains] が null ならゲインを [samples] にかけ、null でなければ [gains] に書き込む。 */
+    private fun run(samples: FloatArray, frameCount: Int, gains: FloatArray?) {
         val ch = channelCount
         var i = 0
         for (frame in 0 until frameCount) {
@@ -95,9 +108,13 @@ class AutoGainControl(params: AgcParams) : FloatProcessor {
             }
             blockEnergy += sum
 
-            // ゲインの適用（ブロック内で線形に補間）
+            // ゲイン（ブロック内で線形に補間）
             val g = (gainFrom + (gainTo - gainFrom) * blockPos / blockSize).toFloat()
-            for (c in 0 until ch) samples[i + c] *= g
+            if (gains == null) {
+                for (c in 0 until ch) samples[i + c] *= g
+            } else {
+                gains[frame] = g
+            }
             i += ch
 
             if (++blockPos == blockSize) endBlock()

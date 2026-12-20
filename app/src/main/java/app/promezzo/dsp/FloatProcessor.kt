@@ -18,4 +18,10 @@ interface FloatProcessor {
 
     /** シークなどで音が不連続になるときに呼ぶ。遅延バッファに残った音を捨てる。 */
     fun flush()
+
+    /**
+     * 次の [process] に渡すバッファの先頭が、どの曲（[mediaId]）のどの位置（[positionUs]）かを知らせる。
+     * 位置がわからないときは呼ばれない。
+     */
+    fun setPosition(mediaId: String, positionUs: Long) {}
 }

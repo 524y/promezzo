@@ -1,0 +1,118 @@
+package app.promezzo.dsp
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.math.pow
+
+class GainPlannerTest {
+
+    private val params = AgcParams(targetLufs = -18.0, maxBoostDb = 12.0)
+
+    /** ラウドネスが [lufs] のブロックのエネルギー */
+    private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()
+
+    /** (秒, LUFS) の区間の並びから、ブロックのエネルギーの列を作る */
+    private fun profile(vararg sections: Pair<Double, Double>): FloatArray {
+        val out = ArrayList<Float>()
+        for ((seconds, lufs) in sections) repeat((seconds * 10).toInt()) { out += energy(lufs) }
+        return out.toFloatArray()
+    }
+
+    private fun at(curve: FloatArray, seconds: Double) = curve[(seconds * 10).toInt()].toDouble()
+
+    @Test
+    fun analyzer_blocksAreIndependentOfSampleRate() {
+        for (rate in listOf(44100, 96000)) {
+            val analyzer = LoudnessAnalyzer(rate, 2)
+            val signal = TestSignals.sine(rate, 2, 2.05, 10.0.pow(-20.0 / 20))
+            analyzer.feed(signal, signal.size / 2)
+            val blocks = analyzer.finish()
+            assertEquals("端数のブロックも含める", 21, blocks.size)
+            // 1 kHz のステレオ正弦波で振幅 -20 dBFS なら -20 LUFS 付近（最初のブロックはフィルターの立ち上がりを含む）
+            assertEquals(-20.0, AutoGainControl.energyToLufs(blocks[10].toDouble()), 0.1)
+        }
+    }
+
+    @Test
+    fun quietPassage_isRaisedWithoutLag() {
+        // 強音 20 秒 → 弱音 40 秒
+        val curve = GainPlanner.planContinuous(profile(20.0 to -14.0, 40.0 to -36.0), params, AccentHandling.BALANCED)
+        assertEquals(0.0, at(curve, 5.0), 0.01)
+        // 上げる速さ 2 dB/秒なので、弱音が始まって 10 秒後には上限の +12 dB
+        assertEquals(12.0, at(curve, 32.0), 0.01)
+    }
+
+    @Test
+    fun sustainedLoudPassage_isPreLoweredBeforeOnset() {
+        // 弱音 40 秒 → 強音 20 秒
+        val curve = GainPlanner.planContinuous(profile(40.0 to -36.0, 20.0 to -14.0), params, AccentHandling.KEEP)
+        assertEquals(12.0, at(curve, 20.0), 0.01)
+        // 強音が始まる時点（40 秒）で、すでにほぼ 0 dB まで下がっている
+        assertTrue("強音の開始時 ${at(curve, 40.0)}", at(curve, 40.0) < 1.0)
+        // 下げ始めるのは数秒前から（3 dB/秒で 12 dB → 約 4 秒前 + 測定窓の半分）
+        assertTrue("7 秒前 ${at(curve, 33.0)}", at(curve, 33.0) > 11.0)
+        assertTrue("2 秒前 ${at(curve, 38.0)}", at(curve, 38.0) < 9.0)
+    }
+
+    @Test
+    fun shortAccent_handlingDependsOnSetting() {
+        // 弱音の中に 0.5 秒の強音（単発の和音）
+        val p = profile(30.0 to -36.0, 0.5 to -10.0, 30.0 to -36.0)
+        val keep = GainPlanner.planContinuous(p, params, AccentHandling.KEEP)
+        val balanced = GainPlanner.planContinuous(p, params, AccentHandling.BALANCED)
+        val preLower = GainPlanner.planContinuous(p, params, AccentHandling.PRE_LOWER)
+        val accent = 30.2
+        // 「前もって下げる」は強音の時点で 0 dB 近くまで下げる
+        assertTrue("前もって下げる ${at(preLower, accent)}", at(preLower, accent) < 2.0)
+        // 「残す」は短い強音の影響を受けない（中央値で測るため）
+        assertEquals("残す", 12.0, at(keep, accent), 0.01)
+        // 「折衷」はその間
+        assertTrue("折衷 ${at(balanced, accent)}", at(balanced, accent) < at(keep, accent) - 3)
+        assertTrue(at(balanced, accent) > at(preLower, accent) + 3)
+        // 強音から十分離れた弱音は、どの設定でも上限まで持ち上げる
+        for (c in listOf(keep, balanced, preLower)) assertEquals(12.0, at(c, 10.0), 0.01)
+    }
+
+    @Test
+    fun silenceBetweenMovements_holdsGain() {
+        // 弱音で終わる楽章 → 無音 3 秒 → 弱音で始まる楽章
+        val tracks = listOf(profile(30.0 to -36.0, 3.0 to -90.0), profile(30.0 to -36.0))
+        val curves = GainPlanner.plan(tracks, params, AccentHandling.BALANCED)
+        assertEquals(12.0, at(curves[0]!!, 31.0), 0.01)
+        assertEquals("次の楽章の先頭も同じゲイン", 12.0, at(curves[1]!!, 0.0), 0.01)
+    }
+
+    @Test
+    fun plan_splitsAtUnanalyzedTracks() {
+        val a = profile(10.0 to -30.0)
+        val curves = GainPlanner.plan(listOf(a, null, a), params, AccentHandling.BALANCED)
+        assertEquals(a.size, curves[0]!!.size)
+        assertNull(curves[1])
+        assertEquals(a.size, curves[2]!!.size)
+    }
+
+    @Test
+    fun gain_staysWithinRange() {
+        val curve = GainPlanner.planContinuous(
+            profile(10.0 to -60.0, 10.0 to -5.0, 10.0 to -45.0, 10.0 to -90.0),
+            params,
+            AccentHandling.KEEP,
+        )
+        for (g in curve) assertTrue("$g", g in 0f..12f)
+    }
+
+    @Test
+    fun codec_roundTrip_andKeyCheck() {
+        val data = profile(1.0 to -20.0, 0.3 to -30.0)
+        val out = ByteArrayOutputStream()
+        LoudnessProfileCodec.write(out, "123_456", data)
+        assertArrayEquals(data, LoudnessProfileCodec.read(ByteArrayInputStream(out.toByteArray()), "123_456"), 0f)
+        assertNull("ファイルが変わったら読まない", LoudnessProfileCodec.read(ByteArrayInputStream(out.toByteArray()), "999_456"))
+        assertNull(LoudnessProfileCodec.read(ByteArrayInputStream(byteArrayOf(1, 2, 3)), "123_456"))
+    }
+}

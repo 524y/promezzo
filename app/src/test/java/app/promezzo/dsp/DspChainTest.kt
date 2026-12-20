@@ -88,4 +88,48 @@ class DspChainTest {
         val last = output.size - 2
         assertEquals(input[last - latency * 2], output[last], 1e-7f)
     }
+
+    @Test
+    fun curve_isUsedWhenAvailable_andAgcKeepsMeasuring() {
+        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
+        // 曲 "1" には +3 dB の一定のゲイン曲線を用意する
+        chain.curves = mapOf("1" to FloatArray(600) { 3f })
+        chain.setPosition("1", 0)
+        val input = quiet(30.0)
+        val output = input.copyOf()
+        processInChunks(chain, output, 2)
+        assertTrue(chain.usingCurve)
+        assertEquals(3.0, chain.appliedGainDb, 1e-3)
+        // 出力は +3 dB（遅延あり）
+        val i = output.size - 2
+        assertEquals(input[i - latency * 2] * 10.0.pow(3.0 / 20).toFloat(), output[i], 1e-6f)
+        // リアルタイム AGC は測定を続けていて、+12 dB まで上がっている
+        assertEquals(12.0, chain.agcGainDb, 1e-9)
+    }
+
+    @Test
+    fun switchingToTrackWithoutCurve_crossfadesToAgc() {
+        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
+        chain.curves = mapOf("1" to FloatArray(600) { 3f })
+        chain.setPosition("1", 0)
+        processInChunks(chain, quiet(30.0), 2)
+        // ギャップレスで曲線のない曲 "2" へ（flush なし）
+        chain.setPosition("2", 0)
+        processInChunks(chain, quiet(1.0), 2)
+        assertTrue("切り替えの途中 ${chain.appliedGainDb}", chain.appliedGainDb > 3.5 && chain.appliedGainDb < 11.5)
+        processInChunks(chain, quiet(1.5), 2)
+        assertEquals(12.0, chain.appliedGainDb, 1e-3)
+        assertTrue(!chain.usingCurve)
+    }
+
+    @Test
+    fun seek_snapsToCurveImmediately() {
+        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
+        processInChunks(chain, quiet(30.0), 2)
+        chain.curves = mapOf("1" to FloatArray(600) { if (it < 300) 1f else 5f })
+        chain.flush()
+        chain.setPosition("1", 40_000_000) // 40 秒の位置（+5 dB の区間）
+        chain.process(FloatArray(480 * 2), 480)
+        assertEquals(5.0, chain.appliedGainDb, 1e-3)
+    }
 }
