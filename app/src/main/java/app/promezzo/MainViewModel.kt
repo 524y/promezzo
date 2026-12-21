@@ -28,6 +28,7 @@ import app.promezzo.dsp.LoudnessStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
+import app.promezzo.dsp.GainMethod
 import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
@@ -81,6 +82,8 @@ data class DspMeter(
     /** ゲイン曲線上の位置と長さ（秒）。再生位置と合っているかの確認用 */
     val curvePositionSeconds: Double = 0.0,
     val curveLengthSeconds: Double = 0.0,
+    /** ゲイン曲線が、作品全体の解析を待つ間の仮のもの（[GainMethod.TARGET] で計算）か */
+    val curveProvisional: Boolean = false,
     /** 再生中の曲の解析結果の要約（弱い部分と強い部分のラウドネス）。未解析なら null */
     val analysisRange: Pair<Double, Double>? = null,
     /** 値の曲 */
@@ -190,6 +193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         usingCurve = chain.usingCurve,
                         curvePositionSeconds = chain.curvePositionSeconds,
                         curveLengthSeconds = chain.curveLengthSeconds,
+                        curveProvisional = mediaId?.let { chain.curves[it]?.provisional } == true,
                         analysisRange = range,
                         mediaId = mediaId,
                         active = true,
@@ -345,6 +349,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccentHandling(accent: AccentHandling) =
         DspController.update(getApplication(), dspSettings.value.copy(accent = accent))
+
+    fun setGainMethod(method: GainMethod) =
+        DspController.update(getApplication(), dspSettings.value.copy(method = method))
 
     fun setVolumeCeiling(ceiling: VolumeCeiling) =
         DspController.update(getApplication(), dspSettings.value.copy(ceiling = ceiling))

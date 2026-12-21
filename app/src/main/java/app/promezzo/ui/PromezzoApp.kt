@@ -63,6 +63,7 @@ import app.promezzo.DspMeter
 import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
+import app.promezzo.dsp.GainMethod
 import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspSettings
@@ -159,6 +160,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onToggleDetails = viewModel::toggleDetails,
                     onLevel = viewModel::setLevel,
                     onAccent = viewModel::setAccentHandling,
+                    onMethod = viewModel::setGainMethod,
                     onCeiling = viewModel::setVolumeCeiling,
                 )
             }
@@ -377,6 +379,7 @@ private fun NowPlayingBar(
     onToggleDetails: () -> Unit,
     onLevel: (Int) -> Unit,
     onAccent: (AccentHandling) -> Unit,
+    onMethod: (GainMethod) -> Unit,
     onCeiling: (VolumeCeiling) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
@@ -449,7 +452,7 @@ private fun NowPlayingBar(
                 )
             }
             LevelSelector(dspSettings, showDetails, onToggleDetails, onLevel)
-            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onCeiling)
+            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onMethod, onCeiling)
         }
     }
 }
@@ -504,8 +507,34 @@ private fun DspDetails(
     settings: DspSettings,
     meter: DspMeter,
     onAccent: (AccentHandling) -> Unit,
+    onMethod: (GainMethod) -> Unit,
     onCeiling: (VolumeCeiling) -> Unit,
 ) {
+    // 事前解析で、各時点のゲインをどう決めるか（聴き比べて決めるための設定）
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("決め方", style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.width(12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+            GainMethod.entries.forEachIndexed { index, method ->
+                SegmentedButton(
+                    selected = settings.method == method,
+                    onClick = { onMethod(method) },
+                    shape = SegmentedButtonDefaults.itemShape(index, GainMethod.entries.size),
+                    icon = {},
+                ) {
+                    Text(method.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+    Text(
+        settings.method.description(settings.preset.params),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+    )
     // 事前解析で、短い強音をどう扱うか（聴き比べて決めるための設定）
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("急な強音", style = MaterialTheme.typography.labelLarge)
@@ -541,7 +570,11 @@ private fun DspDetails(
         }
     }
     // 行数が変わってパネルの高さが変わらないよう、ゲインの表示は常に 2 行（1 行ずつ省略する）にする
-    val source = if (meter.usingCurve) "事前解析" else "リアルタイム"
+    val source = when {
+        !meter.usingCurve -> "リアルタイム"
+        meter.curveProvisional -> "事前解析・作品の解析待ちで「目標」"
+        else -> "事前解析"
+    }
     val gainLine: String
     val reductionLine: String
     if (settings.enabled && !meter.active) {

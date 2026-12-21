@@ -110,7 +110,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     }
 
     override fun setPosition(mediaId: String, positionUs: Long) {
-        curveGain.set(curves[mediaId], positionUs)
+        curveGain.set(mediaId, curves[mediaId], positionUs)
     }
 
     override fun process(samples: FloatArray, frameCount: Int) {
@@ -206,6 +206,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         dryDelay.fill(0f)
         dryDelayPos = 0
         snapCurveMix = true
+        curveGain.flush()
     }
 
     companion object {

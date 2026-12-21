@@ -11,12 +11,16 @@ package app.promezzo.dsp
  *    さらに、その値の 6 秒窓（[SLOW_WINDOW_BLOCKS]）での中央値を求める。中央値は窓の半分より短い強音には
  *    影響されないので、数秒以上続く強弱だけを表す（エネルギーの平均だと短い強音に強く引っ張られる）。
  *    窓はどちらも前後対称（先の音も使う）。
- * 2. それぞれ `目標 − ラウドネス` を 0 dB〜最大ブーストに制限する。ゲートより小さい音（曲間の無音など）は
+ * 2. それぞれ、ラウドネスから [GainMethod] の方法で目標のゲインを求め（従来の [GainMethod.TARGET] は `目標 − ラウドネス`）、
+ *    0 dB〜最大ブーストに制限する。ゲートより小さい音（曲間の無音など）は
  *    直前の値を保つ。長い窓のゲインから、短い窓のほうが小さい分を [AccentHandling.preLowerRatio] の割合だけ引く。
  *    音量上限（`ceilingLufs`）があれば、400 ms ラウドネスが上限を超える部分は、超えた分だけ下げる（0 dB 未満にもなる）。
  * 3. 上げる速さを [RISE_DB_PER_SECOND] に制限する（前から順に処理）。
  * 4. 下げる速さを [FALL_DB_PER_SECOND] に制限する（後ろから順に処理）。強音の手前から少しずつ下がる。
  * 5. 1 秒の移動平均で角を丸める。
+ *
+ * [GainMethod.TARGET] 以外の方法は、作品全体の弱い部分と強い部分（[LoudnessRange]）を使う。作品の曲がすべて
+ * 解析済みになるまでは、その作品の曲線を [GainMethod.TARGET] で計算し、仮の曲線（[GainCurve.provisional]）とする。
  *
  * 解析が途中の曲は、そこで計算を区切る。4 の処理には先の音が必要なので、解析が済んだ部分のうち
  * 最後の [PARTIAL_MARGIN_BLOCKS] は使わない（その先はリアルタイム AGC を使う）。
@@ -33,6 +37,7 @@ object GainPlanner {
     /**
      * @param tracks 曲ごとの解析結果。未解析の曲は null。
      * @param works 曲ごとの作品の ID。隣の曲と ID が違えば、そこで計算を区切る。null ならすべての曲をつなげる。
+     * @param method ゲインの決め方。作品の弱い部分と強い部分は、ID が同じで隣り合う曲（作品）全体から求める。
      * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後と、作品の境目では、別々に計算する。
      */
     fun plan(
@@ -41,8 +46,10 @@ object GainPlanner {
         accent: AccentHandling,
         works: List<String?>? = null,
         ceilingLufs: Double? = null,
+        method: GainMethod = GainMethod.TARGET,
     ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
+        val ranges = if (method.usesRange) workRanges(tracks, works) else null
         var start = 0
         while (start < tracks.size) {
             if (tracks[start] == null) {
@@ -57,12 +64,17 @@ object GainPlanner {
                 if (!tracks[end - 1]!!.complete) break
             }
             val run = tracks.subList(start, end).map { it!! }
-            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs)
+            val range = ranges?.get(start)
+            val provisional = method.usesRange && range == null
+            val runMethod = if (provisional) GainMethod.TARGET else method
+            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs, runMethod, range)
             var offset = 0
             for ((k, t) in run.withIndex()) {
                 val n = t.energies.size
                 val usable = if (t.complete) n else maxOf(0, n - PARTIAL_MARGIN_BLOCKS)
-                if (usable > 0) result[start + k] = GainCurve(gains.copyOfRange(offset, offset + usable), t.complete)
+                if (usable > 0) {
+                    result[start + k] = GainCurve(gains.copyOfRange(offset, offset + usable), t.complete, provisional)
+                }
                 offset += n
             }
             start = end
@@ -70,19 +82,51 @@ object GainPlanner {
         return result.toList()
     }
 
-    /** つながった 1 本のエネルギーの列からゲイン曲線を計算する。 */
+    /**
+     * 作品ごとの弱い部分と強い部分（曲ごと、同じ作品の曲は同じ値）。作品の曲に未解析の曲・解析が途中の曲があれば null。
+     */
+    private fun workRanges(tracks: List<LoudnessProfile?>, works: List<String?>?): List<LoudnessRange?> {
+        val out = arrayOfNulls<LoudnessRange>(tracks.size)
+        var start = 0
+        while (start < tracks.size) {
+            var end = start + 1
+            while (end < tracks.size && (works == null || works[end] == works[start])) end++
+            val group = tracks.subList(start, end)
+            if (group.all { it != null && it.complete }) {
+                val range = LoudnessStats.range(concat(group.map { it!!.energies }))
+                    ?.let { (weak, strong) -> LoudnessRange(weak, strong) }
+                for (i in start until end) out[i] = range
+            }
+            start = end
+        }
+        return out.toList()
+    }
+
+    /**
+     * つながった 1 本のエネルギーの列からゲイン曲線を計算する。
+     *
+     * @param range 作品全体の弱い部分と強い部分。[method] が使うのに null なら、[energy] 全体から求める。
+     */
     fun planContinuous(
         energy: FloatArray,
         params: AgcParams,
         accent: AccentHandling,
         ceilingLufs: Double? = null,
+        method: GainMethod = GainMethod.TARGET,
+        range: LoudnessRange? = null,
     ): FloatArray {
         val n = energy.size
         if (n == 0) return FloatArray(0)
         val maxBoost = params.maxBoostDb.coerceAtLeast(0.0)
+        val workRange = if (method.usesRange) {
+            range ?: LoudnessStats.range(energy)?.let { (weak, strong) -> LoudnessRange(weak, strong) }
+        } else {
+            null
+        }
+        val toGain = { loudness: Double -> method.gainDb(loudness, params, workRange) }
         val momentary = momentaryLoudness(energy)
-        val fast = desiredGain(momentary, params.targetLufs, maxBoost)
-        val slow = desiredGain(slidingMedian(momentary, SLOW_WINDOW_BLOCKS), params.targetLufs, maxBoost)
+        val fast = desiredGain(momentary, toGain, maxBoost)
+        val slow = desiredGain(slidingMedian(momentary, SLOW_WINDOW_BLOCKS), toGain, maxBoost)
 
         val g = DoubleArray(n) { slow[it] - accent.preLowerRatio * maxOf(0.0, slow[it] - fast[it]) }
         if (ceilingLufs != null) {
@@ -127,11 +171,11 @@ object GainPlanner {
         }
     }
 
-    /** ラウドネスから、目標に近づけるゲインを求める。ゲートより小さい部分は前後の値で埋める。 */
-    private fun desiredGain(loudness: DoubleArray, target: Double, maxBoost: Double): DoubleArray {
+    /** ラウドネスから、[toGain] で目標のゲインを求めて制限する。ゲートより小さい部分は前後の値で埋める。 */
+    private fun desiredGain(loudness: DoubleArray, toGain: (Double) -> Double, maxBoost: Double): DoubleArray {
         val n = loudness.size
         val out = DoubleArray(n) { i ->
-            if (loudness[i] >= AutoGainControl.GATE_LUFS) (target - loudness[i]).coerceIn(0.0, maxBoost) else Double.NaN
+            if (loudness[i] >= AutoGainControl.GATE_LUFS) toGain(loudness[i]).coerceIn(0.0, maxBoost) else Double.NaN
         }
         // ゲートより小さい部分は直前の値を保つ（先頭は最初の有効な値、すべて無音なら 0 dB）
         val first = out.firstOrNull { !it.isNaN() } ?: 0.0

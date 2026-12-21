@@ -9,6 +9,8 @@ data class AgcParams(
     val targetLufs: Double,
     /** 持ち上げる量の上限（dB）。 */
     val maxBoostDb: Double,
+    /** 事前解析の [GainMethod.RANGE] で、作品の弱い部分〜強い部分をそろえる幅（LU）。 */
+    val rangeLu: Double = 12.0,
 )
 
 /**

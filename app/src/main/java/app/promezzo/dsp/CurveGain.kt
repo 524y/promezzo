@@ -5,11 +5,21 @@ import kotlin.math.pow
 /**
  * 事前解析のゲイン曲線（100 ms ごとの dB）から、再生位置に合わせてフレームごとのゲインを求める。
  * ブロックの間は線形に補間する。
+ *
+ * 同じ曲の再生中に曲線が置き換わったとき（方法やプリセットの変更、作品全体の解析が済んだときなど）は、
+ * ゲインが急に変わらないよう、前の曲線から新しい曲線へ [REPLACE_FADE_SECONDS] かけて移る。
+ * 曲が変わったときと [flush]（シーク）の後は、すぐに新しい曲線を使う。
  */
 class CurveGain {
 
     private var curve: GainCurve? = null
     private var linear = FloatArray(0)
+    private var mediaId: String? = null
+
+    /** 置き換わる前の曲線（線形）と、移り終わるまでの残りのフレーム数 */
+    private var previous = FloatArray(0)
+    private var fadeRemaining = 0
+    private var fadeFrames = 0
 
     /** 曲線上の現在位置（ブロック単位、小数あり） */
     private var position = 0.0
@@ -25,10 +35,18 @@ class CurveGain {
 
     fun configure(sampleRate: Int) {
         blocksPerFrame = 1.0 / (sampleRate * LoudnessAnalyzer.BLOCK_SECONDS)
+        fadeFrames = (REPLACE_FADE_SECONDS * sampleRate).toInt()
     }
 
-    /** 曲線と位置を設定する。[curve] が null なら曲線を使わない。 */
-    fun set(curve: GainCurve?, positionUs: Long) {
+    /** 曲（[mediaId]）の曲線と位置を設定する。[curve] が null なら曲線を使わない。 */
+    fun set(mediaId: String, curve: GainCurve?, positionUs: Long) {
+        if (mediaId != this.mediaId) {
+            this.mediaId = mediaId
+            fadeRemaining = 0
+        } else if (curve !== this.curve && curve != null && linear.isNotEmpty()) {
+            previous = linear
+            fadeRemaining = fadeFrames
+        }
         if (curve !== this.curve) {
             this.curve = curve
             linear = if (curve == null) {
@@ -38,6 +56,11 @@ class CurveGain {
             }
         }
         position = positionUs / 1e6 / LoudnessAnalyzer.BLOCK_SECONDS
+    }
+
+    /** シークなどで再生位置が飛んだとき。曲線の置き換えの途中なら、すぐに新しい曲線にする。 */
+    fun flush() {
+        fadeRemaining = 0
     }
 
     val hasCurve: Boolean get() = curve != null
@@ -53,20 +76,19 @@ class CurveGain {
         val end = if (c != null && c.complete) linear.size - 1 + OUT_OF_RANGE_BLOCKS else linear.size - 1
         if (c == null || linear.isEmpty() || position >= end || position < -OUT_OF_RANGE_BLOCKS) {
             position += blocksPerFrame * frameCount
+            fadeRemaining = 0
             return false
         }
         val last = linear.size - 1
         var pos = position
         for (f in 0 until frameCount) {
-            val i = pos.toInt()
-            gains[f] = when {
-                i >= last -> linear[last]
-                i < 0 -> linear[0]
-                else -> {
-                    val t = (pos - i).toFloat()
-                    linear[i] + (linear[i + 1] - linear[i]) * t
-                }
+            var g = interpolate(linear, pos)
+            if (fadeRemaining > 0) {
+                val t = fadeRemaining.toFloat() / fadeFrames
+                g += (interpolate(previous, pos) - g) * t
+                fadeRemaining--
             }
+            gains[f] = g
             pos += blocksPerFrame
         }
         position = pos
@@ -74,7 +96,23 @@ class CurveGain {
         return true
     }
 
+    /** 曲線 [x] の位置 [pos]（ブロック単位）の値。範囲の外は端の値。 */
+    private fun interpolate(x: FloatArray, pos: Double): Float {
+        val last = x.size - 1
+        val i = pos.toInt()
+        return when {
+            i >= last -> x[last]
+            pos < 0 -> x[0]
+            else -> {
+                val t = (pos - i).toFloat()
+                x[i] + (x[i + 1] - x[i]) * t
+            }
+        }
+    }
+
     private companion object {
+        const val REPLACE_FADE_SECONDS = 2.0
+
         /** 完了した曲線の終わりを超えても許す長さ（20 ブロック = 2 秒） */
         const val OUT_OF_RANGE_BLOCKS = 20
     }
