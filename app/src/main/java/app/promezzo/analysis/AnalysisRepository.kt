@@ -78,7 +78,7 @@ object AnalysisRepository {
 
     private val _analyzed = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
-    /** 解析が終わった、または途中結果が増えた曲の mediaId */
+    /** 解析が終わった、途中結果が増えた、または解析に失敗した曲の mediaId */
     val analyzed: SharedFlow<String> = _analyzed.asSharedFlow()
 
     @Synchronized
@@ -129,6 +129,9 @@ object AnalysisRepository {
         if (synchronized(failed) { memoryKey(target) in failed }) return false
         return load(target) == null
     }
+
+    /** このプロセスで曲の解析に失敗したか（解析し直さないので、待っても解析済みにならない）。 */
+    fun hasFailed(target: AnalysisTarget): Boolean = synchronized(failed) { memoryKey(target) in failed }
 
     /** 解析中の曲の途中結果のブロック数。途中結果がなければ 0。 */
     fun partialBlocks(target: AnalysisTarget): Int = partial.get(memoryKey(target))?.size ?: 0
@@ -216,6 +219,8 @@ object AnalysisRepository {
         } catch (e: Exception) {
             Log.w(TAG, "解析に失敗: ${target.uri}", e)
             synchronized(failed) { failed += memoryKey(target) }
+            // この曲を待っていた作品のゲイン曲線を、残りの曲で計算し直せるように知らせる
+            _analyzed.tryEmit(target.mediaId)
             null
         }
     }

@@ -115,4 +115,12 @@ class AnalysisQueueTest {
         assertEquals(true, AnalysisQueue.isHeadReady("2", { false }, { 0 }))
         assertEquals(true, AnalysisQueue.isHeadReady(null, needs, { 0 }))
     }
+
+    @Test
+    fun restOfTheSameWorkComesBeforeOtherWorks() {
+        // 曲 1 は別の作品、曲 2〜4 が 1 つの作品、曲 5 は次の作品。作品の途中の曲 3 から再生する
+        val works = listOf("a", "b", "b", "b", "c")
+        val p = AnalysisQueue.plan(album, 2, null, works) { true }
+        assertEquals(AnalysisQueue.Plan(false, listOf("3", "4", "2", "5", "1")), p)
+    }
 }

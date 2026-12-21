@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
  * 再生キュー（アルバム）の曲を事前解析し、ゲイン曲線を計算して [chain] に渡す。
  *
  * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（終わるまではリアルタイム AGC）。
+ *   再生中の曲と同じ作品の曲は、前の楽章も含めて別の作品より先に解析する。
  *   「次の曲」「前の曲」などで曲を移ったときも、移った先の曲から順に解析し直す。
  *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
  * - 再生中の曲の頭の部分の解析が済んだら、次の曲の頭の部分だけを並行して解析する
@@ -114,15 +115,16 @@ class CurveCoordinator(
         schedule()
     }
 
-    /** 再生中の曲から後ろへ、その後で前の曲を解析するよう、解析の順番を決め直す。 */
+    /** 再生中の曲と同じ作品、その他の曲の順に（それぞれ再生中の曲から後ろへ、その後で前の曲を）解析するよう、解析の順番を決め直す。 */
     private fun schedule() {
         val queue = targets
+        val queueWorks = works
         val current = player.currentMediaItemIndex
         scheduleJob?.cancel()
         scheduleJob = scope.launch {
             val unanalyzed = queue.filterNotNull().filter { AnalysisRepository.needsAnalysis(it) }.toSet()
             // ここから先は中断せずにメインスレッドで実行するので、inProgress は解析のジョブと矛盾しない
-            val plan = AnalysisQueue.plan(queue, current, inProgress) { it in unanalyzed }
+            val plan = AnalysisQueue.plan(queue, current, inProgress, queueWorks) { it in unanalyzed }
             pending = plan.pending
             val fullTarget = if (plan.continueCurrent) inProgress else plan.pending.firstOrNull()
             if (!plan.continueCurrent) {
@@ -180,6 +182,9 @@ class CurveCoordinator(
         val settings = DspController.settings.value
         val curves = withContext(Dispatchers.Default) {
             val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
+            val unavailable = current.indices.filterTo(HashSet()) { i ->
+                current[i]?.let { AnalysisRepository.hasFailed(it) } ?: true
+            }
             val planned = GainPlanner.plan(
                 profiles,
                 settings.preset.params,
@@ -187,6 +192,7 @@ class CurveCoordinator(
                 currentWorks,
                 settings.ceiling.ceilingLufs(settings.preset.params),
                 settings.method,
+                unavailable,
             )
             buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {

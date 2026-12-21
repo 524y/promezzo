@@ -24,16 +24,26 @@ object AnalysisQueue {
      * @param targets キューの曲（解析できない曲は null）
      * @param currentIndex 再生中の曲の位置。この曲から後ろへ、その後で前の曲を解析する
      * @param inProgress 解析中の曲（なければ null）
+     * @param works 曲ごとの作品の ID。再生中の曲と同じ作品の曲は、前の曲も含めて別の作品より先に解析する
+     *   （作品の曲がすべて解析済みになるまで、作品全体の強弱を使う曲線を計算できないため）
      * @param needsAnalysis 曲が未解析か（解析済みと、解析に失敗した曲は false）
      */
     fun <T : Any> plan(
         targets: List<T?>,
         currentIndex: Int,
         inProgress: T?,
+        works: List<String?>? = null,
         needsAnalysis: (T) -> Boolean,
     ): Plan<T> {
         val current = currentIndex.coerceIn(0, maxOf(0, targets.size - 1))
-        val order = (current until targets.size) + (0 until current)
+        val inOrder = (current until targets.size) + (0 until current)
+        // 再生中の曲と同じ作品の範囲（ゲイン曲線の計算と同じく、ID が同じで隣り合う曲）
+        var from = current
+        var to = current
+        while (from > 0 && works?.getOrNull(from - 1) == works?.getOrNull(current)) from--
+        while (to < targets.size - 1 && works?.getOrNull(to + 1) == works?.getOrNull(current)) to++
+        val (sameWork, others) = inOrder.partition { it in from..to }
+        val order = sameWork + others
         val pending = order.mapNotNull { targets.getOrNull(it) }
             .distinct()
             .filter { it == inProgress || needsAnalysis(it) }

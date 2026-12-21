@@ -120,4 +120,19 @@ class GainMethodTest {
         val curves = GainPlanner.plan(listOf(partial), params, AccentHandling.KEEP)
         assertFalse(curves[0]!!.provisional)
     }
+
+    @Test
+    fun plan_ignoresTracksThatCannotBeAnalyzed() {
+        // 解析できない曲があっても、残りの曲がすべて解析済みなら仮の曲線のままにしない
+        val done = LoudnessProfile(crescendo, true)
+        val failedPartial = LoudnessProfile(profile(60.0 to -20.0), false)
+        for (failed in listOf(null, failedPartial)) {
+            val curves = GainPlanner.plan(
+                listOf(done, failed), params, AccentHandling.KEEP, listOf("w", "w"),
+                method = GainMethod.RANGE, unavailable = setOf(1),
+            )
+            assertFalse(curves[0]!!.provisional)
+            assertEquals(16.0, at(curves[0]!!.gainsDb, 60.0), 0.05)
+        }
+    }
 }

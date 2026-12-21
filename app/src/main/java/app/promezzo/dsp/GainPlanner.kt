@@ -38,6 +38,7 @@ object GainPlanner {
      * @param tracks 曲ごとの解析結果。未解析の曲は null。
      * @param works 曲ごとの作品の ID。隣の曲と ID が違えば、そこで計算を区切る。null ならすべての曲をつなげる。
      * @param method ゲインの決め方。作品の弱い部分と強い部分は、ID が同じで隣り合う曲（作品）全体から求める。
+     * @param unavailable 解析できない曲（解析に失敗した曲など）の位置。作品の弱い部分と強い部分は、残りの曲から求める。
      * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後と、作品の境目では、別々に計算する。
      */
     fun plan(
@@ -47,9 +48,10 @@ object GainPlanner {
         works: List<String?>? = null,
         ceilingLufs: Double? = null,
         method: GainMethod = GainMethod.TARGET,
+        unavailable: Set<Int> = emptySet(),
     ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
-        val ranges = if (method.usesRange) workRanges(tracks, works) else null
+        val ranges = if (method.usesRange) workRanges(tracks, works, unavailable) else null
         var start = 0
         while (start < tracks.size) {
             if (tracks[start] == null) {
@@ -84,14 +86,19 @@ object GainPlanner {
 
     /**
      * 作品ごとの弱い部分と強い部分（曲ごと、同じ作品の曲は同じ値）。作品の曲に未解析の曲・解析が途中の曲があれば null。
+     * 解析できない曲（[unavailable]）は待っても解析済みにならないので、除いて求める。
      */
-    private fun workRanges(tracks: List<LoudnessProfile?>, works: List<String?>?): List<LoudnessRange?> {
+    private fun workRanges(
+        tracks: List<LoudnessProfile?>,
+        works: List<String?>?,
+        unavailable: Set<Int>,
+    ): List<LoudnessRange?> {
         val out = arrayOfNulls<LoudnessRange>(tracks.size)
         var start = 0
         while (start < tracks.size) {
             var end = start + 1
             while (end < tracks.size && (works == null || works[end] == works[start])) end++
-            val group = tracks.subList(start, end)
+            val group = (start until end).filter { it !in unavailable }.map { tracks[it] }
             if (group.all { it != null && it.complete }) {
                 val range = LoudnessStats.range(concat(group.map { it!!.energies }))
                     ?.let { (weak, strong) -> LoudnessRange(weak, strong) }
