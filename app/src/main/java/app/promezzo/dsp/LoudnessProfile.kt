@@ -11,6 +11,6 @@ class LoudnessProfile(val energies: FloatArray, val complete: Boolean)
  * 1 曲のゲイン曲線（100 ms ごとの dB）。
  *
  * [complete] が false の曲線は解析が済んだ部分までしかなく、その先はリアルタイム AGC を使う。
- * [provisional] が true の曲線は、作品全体の解析が済んでいないので、選んだ方法の代わりに [GainMethod.TARGET] で計算した仮のもの。
+ * [stage] は、計算に使った作品全体の弱い部分と強い部分がどの段階の値か。それを使わない方法（[GainMethod.TARGET]）では null。
  */
-class GainCurve(val gainsDb: FloatArray, val complete: Boolean, val provisional: Boolean = false)
+class GainCurve(val gainsDb: FloatArray, val complete: Boolean, val stage: RangeStage? = null)

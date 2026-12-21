@@ -572,7 +572,7 @@ private fun DspDetails(
     // 行数が変わってパネルの高さが変わらないよう、ゲインの表示は常に 2 行（1 行ずつ省略する）にする
     val source = when {
         !meter.usingCurve -> "リアルタイム"
-        meter.curveProvisional -> "事前解析・作品の解析待ちで「目標」"
+        meter.curveStage != null -> "事前解析・作品の強弱は${meter.curveStage.label}"
         else -> "事前解析"
     }
     val gainLine: String

@@ -1,7 +1,7 @@
 package app.promezzo.dsp
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -88,37 +88,53 @@ class GainMethodTest {
         }
     }
 
+    /** 間隔をあけた解析の結果（[lufs] が一定の曲） */
+    private fun sampled(seconds: Double, lufs: Double) = SampledLoudness(
+        SampledLoudness.offsets(seconds, 0).map { FloatArray(10) { energy(lufs) } }, (seconds * 10).toInt(), 1,
+    )
+
     @Test
-    fun plan_isProvisionalUntilTheWholeWorkIsAnalyzed() {
-        val first = LoudnessProfile(profile(120.0 to -40.0), true)
-        val secondPartial = LoudnessProfile(profile(60.0 to -20.0), false)
-        val secondDone = LoudnessProfile(profile(120.0 to -20.0), true)
-        val works = listOf("w", "w")
-
-        val partial = GainPlanner.plan(
-            listOf(first, secondPartial), params, AccentHandling.KEEP, works, method = GainMethod.RANGE,
+    fun plan_movesFromInitialToEstimatedToFinal() {
+        val quiet = LoudnessProfile(profile(120.0 to -40.0), true)
+        val loudPartial = LoudnessProfile(profile(60.0 to -20.0), false)
+        val loud = LoudnessProfile(profile(120.0 to -20.0), true)
+        fun plan(second: LoudnessProfile?, sample: SampledLoudness?) = GainPlanner.plan(
+            listOf(quiet, second), params, AccentHandling.KEEP, listOf("w", "w"),
+            method = GainMethod.RANGE, samples = listOf(null, sample),
         )
-        assertTrue(partial[0]!!.provisional)
-        assertEquals("仮の曲線は「目標」で計算する", 18.0, at(partial[0]!!.gainsDb, 60.0), 0.05)
 
-        val done = GainPlanner.plan(listOf(first, secondDone), params, AccentHandling.KEEP, works, method = GainMethod.RANGE)
-        assertFalse(done[0]!!.provisional)
-        assertEquals("作品全体の強弱で計算する", 16.0, at(done[0]!!.gainsDb, 60.0), 0.05)
+        // 静かな楽章だけがわかっているときは、その楽章だけの強弱で計算しない（-16 LUFS まで持ち上げない）
+        val initial = plan(null, null)[0]!!
+        assertEquals(RangeStage.INITIAL, initial.stage)
+        assertEquals("初期値（弱 -40、強 -16）で計算する", 16.0, at(initial.gainsDb, 60.0), 0.05)
+
+        val estimated = plan(loudPartial, sampled(120.0, -20.0))
+        assertEquals(RangeStage.ESTIMATED, estimated[0]!!.stage)
+        assertEquals(16.0, at(estimated[0]!!.gainsDb, 60.0), 0.05)
+        assertEquals(RangeStage.ESTIMATED, estimated[1]!!.stage)
+        assertEquals("推定した強い部分を目標に合わせる", 4.0, at(estimated[1]!!.gainsDb, 30.0), 0.05)
+
+        val done = plan(loud, null)
+        assertEquals(RangeStage.FINAL, done[0]!!.stage)
+        assertEquals(16.0, at(done[0]!!.gainsDb, 60.0), 0.05)
         assertEquals(4.0, at(done[1]!!.gainsDb, 60.0), 0.05)
-
-        // 別の作品の曲は、解析が途中でも影響しない
-        val other = GainPlanner.plan(
-            listOf(first, secondPartial), params, AccentHandling.KEEP, listOf("a", "b"), method = GainMethod.STATIC,
-        )
-        assertFalse(other[0]!!.provisional)
-        assertTrue(other[1]!!.provisional)
     }
 
     @Test
-    fun plan_targetIsNeverProvisional() {
+    fun plan_otherWorksDoNotAffectTheStage() {
+        val done = LoudnessProfile(profile(120.0 to -40.0), true)
         val partial = LoudnessProfile(profile(60.0 to -20.0), false)
-        val curves = GainPlanner.plan(listOf(partial), params, AccentHandling.KEEP)
-        assertFalse(curves[0]!!.provisional)
+        val curves = GainPlanner.plan(
+            listOf(done, partial), params, AccentHandling.KEEP, listOf("a", "b"), method = GainMethod.STATIC,
+        )
+        assertEquals(RangeStage.FINAL, curves[0]!!.stage)
+        assertEquals(RangeStage.INITIAL, curves[1]!!.stage)
+    }
+
+    @Test
+    fun plan_targetHasNoStage() {
+        val partial = LoudnessProfile(profile(60.0 to -20.0), false)
+        assertNull(GainPlanner.plan(listOf(partial), params, AccentHandling.KEEP)[0]!!.stage)
     }
 
     @Test
@@ -131,7 +147,7 @@ class GainMethodTest {
                 listOf(done, failed), params, AccentHandling.KEEP, listOf("w", "w"),
                 method = GainMethod.RANGE, unavailable = setOf(1),
             )
-            assertFalse(curves[0]!!.provisional)
+            assertEquals(RangeStage.FINAL, curves[0]!!.stage)
             assertEquals(16.0, at(curves[0]!!.gainsDb, 60.0), 0.05)
         }
     }

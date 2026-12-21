@@ -3,9 +3,11 @@ package app.promezzo.analysis
 import android.content.Context
 import android.net.Uri
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import app.promezzo.dsp.LoudnessProfile
 import app.promezzo.dsp.LoudnessProfileCodec
+import app.promezzo.dsp.SampledLoudness
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -57,7 +60,7 @@ object AnalysisRepository {
         }, "promezzo-analysis")
     }.asCoroutineDispatcher()
 
-    /** 曲の頭の部分だけの解析（[analyzeHead]）のスレッド。全体の解析と並行して動かす。 */
+    /** 曲の頭の部分だけの解析（[analyzeHead]）と、一定の間隔での解析（[sample]）のスレッド。全体の解析と並行して動かす。 */
     private val headDispatcher = Executors.newSingleThreadExecutor { r ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -72,6 +75,9 @@ object AnalysisRepository {
 
     /** 解析中の曲の途中結果（前回より長い場合だけ更新する） */
     private val partial = PartialResults()
+
+    /** 一定の間隔で解析した結果。通しの解析が済んだら使わないので、保存はしない */
+    private val samples = HashMap<String, SampledLoudness>()
 
     /** このプロセスで解析に失敗した曲（何度も解析し直さないため） */
     private val failed = HashSet<String>()
@@ -169,6 +175,41 @@ object AnalysisRepository {
         }
     }
 
+    /** 一定の間隔で解析した結果。まだなら null。 */
+    fun sampled(target: AnalysisTarget): SampledLoudness? = synchronized(samples) { samples[memoryKey(target)] }
+
+    /**
+     * 曲を一定の間隔で解析し、[passes] 巡目まで済ませる。作品全体の弱い部分と強い部分を、通しの解析の前に推定するため。
+     *
+     * 通しの解析とは別のスレッドで並行して動かし、区間ごとに [analyzeHead] に順番を譲る。
+     * 失敗した曲は、結果が空のものとして推定から除く。
+     */
+    suspend fun sample(target: AnalysisTarget, passes: Int) {
+        val key = memoryKey(target)
+        while ((sampled(target)?.passes ?: 0) < passes) {
+            if (!needsAnalysis(target)) return
+            val previous = sampled(target)
+            val result = try {
+                priorityGate.high {
+                    withContext(headDispatcher) {
+                        val start = SystemClock.elapsedRealtime()
+                        TrackDecoder(appContext).sample(target.uri, previous, checkpoint = { yield() }).also {
+                            val count = it.windows.size - (previous?.windows?.size ?: 0)
+                            Log.i(TAG, "間隔をあけた解析 ${it.passes} 巡目: 曲 ${target.mediaId}、$count 区間、${SystemClock.elapsedRealtime() - start} ms")
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "間隔をあけた解析に失敗: ${target.uri}", e)
+                // 1 巡目が済んでいれば、その結果を使い続ける
+                SampledLoudness(previous?.windows.orEmpty(), previous?.durationBlocks ?: 0, SampledLoudness.PASSES)
+            }
+            synchronized(samples) { samples[key] = result }
+        }
+    }
+
     /** 一時停止したライブラリの解析を再開したとき、その曲の解析が再生キュー側で終わっていた */
     private class AlreadyAnalyzed : Exception()
 
@@ -210,6 +251,7 @@ object AnalysisRepository {
             }
             synchronized(memory) { memory[memoryKey(target)] = energies }
             partial.remove(memoryKey(target))
+            synchronized(samples) { samples.remove(memoryKey(target)) }
             _analyzed.tryEmit(target.mediaId)
             energies
         } catch (e: CancellationException) {

@@ -20,7 +20,7 @@ package app.promezzo.dsp
  * 5. 1 秒の移動平均で角を丸める。
  *
  * [GainMethod.TARGET] 以外の方法は、作品全体の弱い部分と強い部分（[LoudnessRange]）を使う。作品の曲がすべて
- * 解析済みになるまでは、その作品の曲線を [GainMethod.TARGET] で計算し、仮の曲線（[GainCurve.provisional]）とする。
+ * 解析済みになるまでは、一般的な値か、一定の間隔で解析した結果からの推定値を使う（[RangeStage]）。
  *
  * 解析が途中の曲は、そこで計算を区切る。4 の処理には先の音が必要なので、解析が済んだ部分のうち
  * 最後の [PARTIAL_MARGIN_BLOCKS] は使わない（その先はリアルタイム AGC を使う）。
@@ -39,6 +39,7 @@ object GainPlanner {
      * @param works 曲ごとの作品の ID。隣の曲と ID が違えば、そこで計算を区切る。null ならすべての曲をつなげる。
      * @param method ゲインの決め方。作品の弱い部分と強い部分は、ID が同じで隣り合う曲（作品）全体から求める。
      * @param unavailable 解析できない曲（解析に失敗した曲など）の位置。作品の弱い部分と強い部分は、残りの曲から求める。
+     * @param samples 曲ごとの、一定の間隔で解析した結果。まだなら null（解析済みの曲では使わない）。
      * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後と、作品の境目では、別々に計算する。
      */
     fun plan(
@@ -49,9 +50,10 @@ object GainPlanner {
         ceilingLufs: Double? = null,
         method: GainMethod = GainMethod.TARGET,
         unavailable: Set<Int> = emptySet(),
+        samples: List<SampledLoudness?>? = null,
     ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
-        val ranges = if (method.usesRange) workRanges(tracks, works, unavailable) else null
+        val ranges = if (method.usesRange) workRanges(tracks, works, unavailable, samples) else null
         var start = 0
         while (start < tracks.size) {
             if (tracks[start] == null) {
@@ -67,15 +69,13 @@ object GainPlanner {
             }
             val run = tracks.subList(start, end).map { it!! }
             val range = ranges?.get(start)
-            val provisional = method.usesRange && range == null
-            val runMethod = if (provisional) GainMethod.TARGET else method
-            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs, runMethod, range)
+            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs, method, range?.first)
             var offset = 0
             for ((k, t) in run.withIndex()) {
                 val n = t.energies.size
                 val usable = if (t.complete) n else maxOf(0, n - PARTIAL_MARGIN_BLOCKS)
                 if (usable > 0) {
-                    result[start + k] = GainCurve(gains.copyOfRange(offset, offset + usable), t.complete, provisional)
+                    result[start + k] = GainCurve(gains.copyOfRange(offset, offset + usable), t.complete, range?.second)
                 }
                 offset += n
             }
@@ -85,28 +85,39 @@ object GainPlanner {
     }
 
     /**
-     * 作品ごとの弱い部分と強い部分（曲ごと、同じ作品の曲は同じ値）。作品の曲に未解析の曲・解析が途中の曲があれば null。
+     * 作品ごとの弱い部分と強い部分と、その段階（曲ごと、同じ作品の曲は同じ値）。
+     *
+     * - 作品の曲がすべて解析済みなら、その結果から求める（[RangeStage.FINAL]）。
+     * - 残りの曲も一定の間隔で解析してあれば、解析済みの曲と合わせて推定する（[RangeStage.ESTIMATED]）。
+     * - まだ何もわからない曲があれば、一般的な値を使う（[RangeStage.INITIAL]）。わかっている曲だけから求めると、
+     *   静かな楽章だけのときに持ち上げすぎ、後でゲインが大きく下がるため。
+     *
      * 解析できない曲（[unavailable]）は待っても解析済みにならないので、除いて求める。
      */
     private fun workRanges(
         tracks: List<LoudnessProfile?>,
         works: List<String?>?,
         unavailable: Set<Int>,
-    ): List<LoudnessRange?> {
-        val out = arrayOfNulls<LoudnessRange>(tracks.size)
-        var start = 0
-        while (start < tracks.size) {
+        samples: List<SampledLoudness?>?,
+    ): List<Pair<LoudnessRange, RangeStage>> {
+        val out = ArrayList<Pair<LoudnessRange, RangeStage>>(tracks.size)
+        while (out.size < tracks.size) {
+            val start = out.size
             var end = start + 1
             while (end < tracks.size && (works == null || works[end] == works[start])) end++
-            val group = (start until end).filter { it !in unavailable }.map { tracks[it] }
-            if (group.all { it != null && it.complete }) {
-                val range = LoudnessStats.range(concat(group.map { it!!.energies }))
-                    ?.let { (weak, strong) -> LoudnessRange(weak, strong) }
-                for (i in start until end) out[i] = range
-            }
-            start = end
+            val group = (start until end).filter { it !in unavailable }
+            val (done, rest) = group.partition { tracks[it]?.complete == true }
+            val complete = done.map { tracks[it]!!.energies }
+            val sampled = rest.mapNotNull { samples?.get(it) }
+            val range = when {
+                group.isEmpty() || sampled.size < rest.size -> null
+                rest.isEmpty() -> LoudnessStats.range(concat(complete))
+                    ?.let { (weak, strong) -> LoudnessRange(weak, strong) to RangeStage.FINAL }
+                else -> LoudnessStats.estimateRange(complete, sampled)?.let { it to RangeStage.ESTIMATED }
+            } ?: (LoudnessRange.INITIAL to RangeStage.INITIAL)
+            repeat(end - start) { out += range }
         }
-        return out.toList()
+        return out
     }
 
     /**

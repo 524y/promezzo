@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -9,6 +10,7 @@ import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.GainCurve
 import app.promezzo.dsp.GainPlanner
+import app.promezzo.dsp.SampledLoudness
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +31,7 @@ import kotlinx.coroutines.withContext
  *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
  * - 再生中の曲の頭の部分の解析が済んだら、次の曲の頭の部分だけを並行して解析する
  *   （長い曲の再生中でも、次の曲の初めからゲイン曲線を使えるように）。
+ * - その後、再生中の作品の全曲を一定の間隔で短く解析し、作品全体の強弱を推定する（通しの解析と並行して行う）。
  * - 1 曲の解析が終わるたび、プリセット、短い強音の扱い、ゲインの決め方が変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *   曲線は作品ごとに区切って計算する（作品の ID は MediaItem の extras の [EXTRA_WORK_ID]）。
  *
@@ -55,6 +58,11 @@ class CurveCoordinator(
     /** 次の曲の頭の部分を解析するジョブと、その曲 */
     private var headJob: Job? = null
     private var headTargetId: String? = null
+    /** 再生中の作品を一定の間隔で解析するジョブと、その作品の曲 */
+    private var samplingJob: Job? = null
+    private var samplingWork: Set<AnalysisTarget> = emptySet()
+    /** 間隔をあけた解析の巡の数。遅い端末や音源では 1 巡に減らす */
+    private var samplingPasses = SampledLoudness.PASSES
     private val replanRequests = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -99,6 +107,7 @@ class CurveCoordinator(
         scheduleJob?.cancel()
         analyzeJob?.cancel()
         headJob?.cancel()
+        samplingJob?.cancel()
     }
 
     private fun refresh() {
@@ -136,6 +145,47 @@ class CurveCoordinator(
                 queue, current, fullTarget, { it in unanalyzed }, AnalysisRepository::partialBlocks,
             )
             scheduleHead(queue.getOrNull(current), head)
+            scheduleSampling(queue, current, queueWorks)
+        }
+    }
+
+    /**
+     * 再生中の作品の曲を、再生中の曲から順に一定の間隔で解析する。再生中の曲と次の曲の頭の解析が済んでから始める。
+     * 同じ作品をすでに解析中なら、そのまま続ける。
+     */
+    private fun scheduleSampling(queue: List<AnalysisTarget?>, current: Int, queueWorks: List<String?>) {
+        val order = if (current in queue.indices) {
+            val work = AnalysisQueue.workRange(queue.size, current, queueWorks)
+            ((current..work.last) + (work.first until current)).mapNotNull { queue[it] }.distinct()
+        } else {
+            emptyList()
+        }
+        if (order.toSet() == samplingWork && samplingJob?.isActive == true) return
+        samplingJob?.cancel()
+        samplingWork = order.toSet()
+        if (order.isEmpty()) return
+        val currentTarget = queue[current]
+        samplingJob = scope.launch {
+            awaitHead(currentTarget)
+            headJob?.join()
+            var pass = 1
+            while (pass <= samplingPasses) {
+                val start = SystemClock.elapsedRealtime()
+                for (target in order) AnalysisRepository.sample(target, pass)
+                replanRequests.tryEmit(Unit)
+                // 位置の移動が遅ければ、以降は 1 巡目の推定値のまま通しの解析を待つ
+                if (SystemClock.elapsedRealtime() - start > SAMPLING_PASS_LIMIT_MS) samplingPasses = 1
+                pass++
+            }
+        }
+    }
+
+    /** 再生中の曲（[current]）の頭の部分の解析が済むのを待つ。 */
+    private suspend fun awaitHead(current: AnalysisTarget?) {
+        while (true) {
+            val needs = current != null && AnalysisRepository.needsAnalysis(current)
+            if (AnalysisQueue.isHeadReady(current, { needs }, AnalysisRepository::partialBlocks)) break
+            delay(HEAD_POLL_MS)
         }
     }
 
@@ -149,11 +199,7 @@ class CurveCoordinator(
         headTargetId = next?.mediaId
         if (next == null) return
         headJob = scope.launch {
-            while (true) {
-                val needs = current != null && AnalysisRepository.needsAnalysis(current)
-                if (AnalysisQueue.isHeadReady(current, { needs }, AnalysisRepository::partialBlocks)) break
-                delay(HEAD_POLL_MS)
-            }
+            awaitHead(current)
             AnalysisRepository.analyzeHead(next, AnalysisQueue.HEAD_BLOCKS)
         }
     }
@@ -193,6 +239,7 @@ class CurveCoordinator(
                 settings.ceiling.ceilingLufs(settings.preset.params),
                 settings.method,
                 unavailable,
+                current.map { target -> target?.let { AnalysisRepository.sampled(it) } },
             )
             buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {
@@ -206,5 +253,8 @@ class CurveCoordinator(
 
     private companion object {
         const val HEAD_POLL_MS = 250L
+
+        /** 一定の間隔での解析の 1 巡目にこれより長くかかったら、2 巡目は行わない */
+        const val SAMPLING_PASS_LIMIT_MS = 20_000L
     }
 }

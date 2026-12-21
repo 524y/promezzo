@@ -37,12 +37,8 @@ object AnalysisQueue {
     ): Plan<T> {
         val current = currentIndex.coerceIn(0, maxOf(0, targets.size - 1))
         val inOrder = (current until targets.size) + (0 until current)
-        // 再生中の曲と同じ作品の範囲（ゲイン曲線の計算と同じく、ID が同じで隣り合う曲）
-        var from = current
-        var to = current
-        while (from > 0 && works?.getOrNull(from - 1) == works?.getOrNull(current)) from--
-        while (to < targets.size - 1 && works?.getOrNull(to + 1) == works?.getOrNull(current)) to++
-        val (sameWork, others) = inOrder.partition { it in from..to }
+        val work = workRange(targets.size, current, works)
+        val (sameWork, others) = inOrder.partition { it in work }
         val order = sameWork + others
         val pending = order.mapNotNull { targets.getOrNull(it) }
             .distinct()
@@ -52,6 +48,18 @@ object AnalysisQueue {
         } else {
             Plan(continueCurrent = false, pending = pending)
         }
+    }
+
+    /**
+     * [index] の曲と同じ作品の範囲（ゲイン曲線の計算と同じく、ID が同じで隣り合う曲）。
+     * [works] が null なら、すべての曲を同じ作品とみなす。
+     */
+    fun workRange(size: Int, index: Int, works: List<String?>?): IntRange {
+        var from = index
+        var to = index
+        while (from > 0 && works?.getOrNull(from - 1) == works?.getOrNull(index)) from--
+        while (to < size - 1 && works?.getOrNull(to + 1) == works?.getOrNull(index)) to++
+        return from..to
     }
 
     /**

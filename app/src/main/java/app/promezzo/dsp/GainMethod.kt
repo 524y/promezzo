@@ -74,4 +74,9 @@ enum class GainMethod(val label: String) {
 }
 
 /** 作品全体の弱い部分（400 ms ラウドネスの 10% 点）と強い部分（95% 点）のラウドネス（LUFS）。 */
-data class LoudnessRange(val weakLufs: Double, val strongLufs: Double)
+data class LoudnessRange(val weakLufs: Double, val strongLufs: Double) {
+    companion object {
+        /** 作品をまだ解析していないときに使う、クラシックの一般的な値 */
+        val INITIAL = LoudnessRange(weakLufs = -40.0, strongLufs = -16.0)
+    }
+}
