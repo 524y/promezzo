@@ -40,7 +40,7 @@
             android:textColor="@color/widget_text_secondary"
             android:textSize="12sp" />
 
-        <!-- プリセット（押すと 自宅 → 歩行 → 電車 の順に切り替える） -->
+        <!-- 処理の強さ（押すと 0 → 1 → 2 → 3 → 4 → 0 の順に切り替える） -->
         <TextView
             android:id="@+id/widget_preset"
             android:layout_width="wrap_content"

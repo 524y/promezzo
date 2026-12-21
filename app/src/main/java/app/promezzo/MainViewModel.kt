@@ -28,7 +28,6 @@ import app.promezzo.dsp.LoudnessStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
-import app.promezzo.dsp.Preset
 import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
@@ -116,6 +115,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val gainGraph: StateFlow<GainGraphState> = _gainGraph.asStateFlow()
 
     private val history = GainHistory(GRAPH_POINTS)
+
+    private val uiPrefs = application.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE)
+
+    /** 再生バーの詳細（グラフ、シークバー、処理の設定と状態）を表示するか。次回の起動にも引き継ぐ */
+    private val _showDetails = MutableStateFlow(uiPrefs.getBoolean(KEY_SHOW_DETAILS, false))
+    val showDetails: StateFlow<Boolean> = _showDetails.asStateFlow()
+
+    fun toggleDetails() {
+        val show = !_showDetails.value
+        _showDetails.value = show
+        uiPrefs.edit().putBoolean(KEY_SHOW_DETAILS, show).apply()
+    }
 
     private var controller: MediaController? = null
 
@@ -257,8 +268,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setPreset(preset: Preset) =
-        DspController.update(getApplication(), dspSettings.value.copy(preset = preset))
+    /** 処理の強さ 0〜4 を選ぶ（0 は処理なし）。 */
+    fun setLevel(level: Int) =
+        DspController.update(getApplication(), dspSettings.value.withLevel(level))
 
     fun setAccentHandling(accent: AccentHandling) =
         DspController.update(getApplication(), dspSettings.value.copy(accent = accent))
@@ -266,8 +278,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setVolumeCeiling(ceiling: VolumeCeiling) =
         DspController.update(getApplication(), dspSettings.value.copy(ceiling = ceiling))
 
-    fun setProcessingEnabled(enabled: Boolean) =
-        DspController.update(getApplication(), dspSettings.value.copy(enabled = enabled))
 
     private fun publish(player: Player) {
         val meta = player.mediaMetadata
@@ -292,6 +302,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** グラフの横方向の区間の数 */
         const val GRAPH_POINTS = 240
+        const val UI_PREFS = "ui"
+        const val KEY_SHOW_DETAILS = "show_details"
     }
 
     override fun onCleared() {

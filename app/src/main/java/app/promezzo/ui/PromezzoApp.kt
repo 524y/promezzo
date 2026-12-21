@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Switch
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,7 +57,7 @@ import app.promezzo.DspMeter
 import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
-import app.promezzo.dsp.Preset
+import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
@@ -74,6 +75,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
+    val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,8 +145,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     dspSettings = dspSettings,
                     dspMeter = dspMeter,
                     gainGraph = gainGraph,
-                    onPreset = viewModel::setPreset,
-                    onProcessingEnabled = viewModel::setProcessingEnabled,
+                    showDetails = showDetails,
+                    onToggleDetails = viewModel::toggleDetails,
+                    onLevel = viewModel::setLevel,
                     onAccent = viewModel::setAccentHandling,
                     onCeiling = viewModel::setVolumeCeiling,
                 )
@@ -317,12 +320,12 @@ private fun NowPlayingBar(
     dspSettings: DspSettings,
     dspMeter: DspMeter,
     gainGraph: GainGraphState,
-    onPreset: (Preset) -> Unit,
-    onProcessingEnabled: (Boolean) -> Unit,
+    showDetails: Boolean,
+    onToggleDetails: () -> Unit,
+    onLevel: (Int) -> Unit,
     onAccent: (AccentHandling) -> Unit,
     onCeiling: (VolumeCeiling) -> Unit,
 ) {
-    var showGraph by rememberSaveable { mutableStateOf(true) }
     // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
     var dragging by remember { mutableStateOf(false) }
     val sliderState = remember { SliderState() }
@@ -331,39 +334,24 @@ private fun NowPlayingBar(
 
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            // 曲の情報と再生の操作。曲の情報を押すと詳細の表示と非表示を切り替える
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state.albumId != null && state.trackUri != null) {
-                    AlbumArt(state.albumId, state.trackUri, 48.dp)
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    listOfNotNull(state.subtitle, state.format).joinToString(" ・ ").ifEmpty { null }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier.weight(1f).clickable(onClick = onToggleDetails),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.albumId != null && state.trackUri != null) {
+                        AlbumArt(state.albumId, state.trackUri, 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val sub = if (showDetails) listOfNotNull(state.subtitle, state.format) else listOfNotNull(state.subtitle)
+                        sub.joinToString(" ・ ").ifEmpty { null }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-                TextButton(onClick = { showGraph = !showGraph }) {
-                    Text(if (showGraph) "グラフを隠す" else "グラフ", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            if (showGraph) GainGraphView(gainGraph, Modifier.fillMaxWidth().padding(top = 4.dp))
-            Slider(
-                state = sliderState,
-                onValueChange = {
-                    dragging = true
-                    sliderState.value = it
-                },
-                onValueChangeFinished = {
-                    onSeek((sliderState.value * duration).toLong())
-                    dragging = false
-                },
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.weight(1f),
-                )
                 IconButton(onClick = onPrevious, enabled = state.hasPrevious) {
                     Icon(AppIcons.SkipPrevious, contentDescription = "前の曲")
                 }
@@ -374,40 +362,87 @@ private fun NowPlayingBar(
                     Icon(AppIcons.SkipNext, contentDescription = "次の曲")
                 }
             }
-            DspControls(dspSettings, dspMeter, onPreset, onProcessingEnabled, onAccent, onCeiling)
+            if (showDetails) {
+                GainGraphView(gainGraph, Modifier.fillMaxWidth().padding(top = 4.dp))
+                Slider(
+                    state = sliderState,
+                    onValueChange = {
+                        dragging = true
+                        sliderState.value = it
+                    },
+                    onValueChangeFinished = {
+                        onSeek((sliderState.value * duration).toLong())
+                        dragging = false
+                    },
+                )
+                Text(
+                    "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { sliderState.value },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                )
+            }
+            LevelSelector(dspSettings, showDetails, onToggleDetails, onLevel)
+            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onCeiling)
         }
     }
 }
 
-/** プリセットの選択と、処理あり/なしの切り替え。 */
+/** 処理の強さ 0〜4 の選択と、詳細の表示の切り替え。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DspControls(
+private fun LevelSelector(
     settings: DspSettings,
-    meter: DspMeter,
-    onPreset: (Preset) -> Unit,
-    onProcessingEnabled: (Boolean) -> Unit,
-    onAccent: (AccentHandling) -> Unit,
-    onCeiling: (VolumeCeiling) -> Unit,
+    showDetails: Boolean,
+    onToggleDetails: () -> Unit,
+    onLevel: (Int) -> Unit,
 ) {
+    val levels = ProcessingLevel.all.toList()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            Preset.entries.forEachIndexed { index, preset ->
+            levels.forEachIndexed { index, level ->
                 SegmentedButton(
-                    selected = settings.preset == preset,
-                    onClick = { onPreset(preset) },
-                    shape = SegmentedButtonDefaults.itemShape(index, Preset.entries.size),
+                    selected = settings.level == level,
+                    onClick = { onLevel(level) },
+                    shape = SegmentedButtonDefaults.itemShape(index, levels.size),
                     icon = {},
                 ) {
-                    Text(preset.label)
+                    Text("$level")
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Text("処理", style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = settings.enabled, onCheckedChange = onProcessingEnabled)
+        IconButton(onClick = onToggleDetails) {
+            Icon(
+                if (showDetails) AppIcons.ExpandMore else AppIcons.ExpandLess,
+                contentDescription = if (showDetails) "詳細を隠す" else "詳細を表示",
+            )
+        }
     }
+    // 選んでいる段階の場面と値
+    val preset = ProcessingLevel.presetOf(settings.level)
+    Text(
+        if (preset == null) {
+            "0 オフ ・ 処理なしで再生"
+        } else {
+            "${settings.level} ${preset.label} ・ 目標 ${formatLufs(preset.params.targetLufs)} ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** 詳細を表示しているときだけ出す、処理の設定と状態。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DspDetails(
+    settings: DspSettings,
+    meter: DspMeter,
+    onAccent: (AccentHandling) -> Unit,
+    onCeiling: (VolumeCeiling) -> Unit,
+) {
     // 事前解析で、短い強音をどう扱うか（聴き比べて決めるための設定）
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("急な強音", style = MaterialTheme.typography.labelLarge)

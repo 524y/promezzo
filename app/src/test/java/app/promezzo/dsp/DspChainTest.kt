@@ -30,7 +30,7 @@ class DspChainTest {
 
     @Test
     fun presets_limitBoost() {
-        for ((preset, expected) in listOf(Preset.HOME to 6.0, Preset.WALK to 12.0, Preset.TRAIN to 18.0)) {
+        for ((preset, expected) in listOf(Preset.HOME to 6.0, Preset.MID to 9.0, Preset.WALK to 12.0, Preset.TRAIN to 18.0)) {
             val chain = DspChain(preset).apply { configure(rate, 2) }
             processInChunks(chain, quiet(60.0), 2)
             assertEquals(preset.name, expected, chain.agcGainDb, 1e-9)

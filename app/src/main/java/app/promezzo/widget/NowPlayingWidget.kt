@@ -11,7 +11,7 @@ import android.widget.RemoteViews
 import androidx.media3.common.Player
 import app.promezzo.MainActivity
 import app.promezzo.R
-import app.promezzo.dsp.Preset
+import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.playback.DspController
 import app.promezzo.playback.PlaybackService
 
@@ -55,7 +55,7 @@ class NowPlayingWidget : AppWidgetProvider() {
     companion object {
         /** 最後に表示した状態（同じ状態なら更新しない） */
         @Volatile
-        private var lastState: Pair<WidgetState, Preset>? = null
+        private var lastState: Pair<WidgetState, Int>? = null
 
         /** サービスが記録した最新の状態。サービスが止まっていれば初期状態 */
         @Volatile
@@ -71,7 +71,7 @@ class NowPlayingWidget : AppWidgetProvider() {
         /** 状態が前回の表示と違うときだけ更新する。 */
         fun refresh(context: Context) {
             DspController.init(context)
-            val key = state to DspController.settings.value.preset
+            val key = state to DspController.settings.value.level
             if (key == lastState) return
             update(context)
         }
@@ -81,14 +81,14 @@ class NowPlayingWidget : AppWidgetProvider() {
             DspController.init(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, NowPlayingWidget::class.java))
-            val preset = DspController.settings.value.preset
+            val level = DspController.settings.value.level
             val s = state
-            lastState = s to preset
+            lastState = s to level
             if (ids.isEmpty()) return
-            manager.updateAppWidget(ids, render(context, s, preset))
+            manager.updateAppWidget(ids, render(context, s, level))
         }
 
-        private fun render(context: Context, s: WidgetState, preset: Preset): RemoteViews {
+        private fun render(context: Context, s: WidgetState, level: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_now_playing)
             val openApp = PendingIntent.getActivity(
                 context,
@@ -103,7 +103,7 @@ class NowPlayingWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_title, context.getString(R.string.app_name))
                 views.setTextViewText(R.id.widget_subtitle, context.getString(R.string.widget_idle))
             }
-            views.setTextViewText(R.id.widget_preset, preset.label)
+            views.setTextViewText(R.id.widget_preset, "$level ${ProcessingLevel.label(level)}")
             views.setImageViewResource(
                 R.id.widget_play_pause,
                 if (s.showsPause) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
@@ -145,9 +145,7 @@ class WidgetActionReceiver : BroadcastReceiver() {
             ACTION_PRESET -> {
                 DspController.init(context)
                 val settings = DspController.settings.value
-                val presets = Preset.entries
-                val next = presets[(settings.preset.ordinal + 1) % presets.size]
-                DspController.update(context, settings.copy(preset = next))
+                DspController.update(context, settings.withLevel(ProcessingLevel.next(settings.level)))
                 NowPlayingWidget.refresh(context)
             }
             ACTION_PLAY_PAUSE, ACTION_NEXT, ACTION_PREVIOUS -> {

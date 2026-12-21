@@ -4,6 +4,7 @@ import android.content.Context
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.Preset
+import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.dsp.VolumeCeiling
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +18,16 @@ data class DspSettings(
     val accent: AccentHandling = AccentHandling.BALANCED,
     /** 音量上限の保護 */
     val ceiling: VolumeCeiling = VolumeCeiling.LOOSE,
-)
+) {
+    /** 処理の強さ 0〜4（[ProcessingLevel]） */
+    val level: Int get() = ProcessingLevel.of(enabled, preset)
+
+    /** 処理の強さを変えた設定。0 にしてもプリセットは残す。 */
+    fun withLevel(level: Int): DspSettings {
+        val preset = ProcessingLevel.presetOf(level) ?: return copy(enabled = false)
+        return copy(enabled = true, preset = preset)
+    }
+}
 
 /**
  * 再生サービスと画面が共有する音声処理の窓口（同じプロセス内で動くため、シングルトンで共有する）。
