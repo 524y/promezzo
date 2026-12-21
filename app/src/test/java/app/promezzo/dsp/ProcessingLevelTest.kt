@@ -11,7 +11,7 @@ class ProcessingLevelTest {
     @Test
     fun levels_mapToPresetsInOrder() {
         assertEquals(0..4, ProcessingLevel.all)
-        assertEquals(listOf("オフ", "自宅", "中間", "歩行", "電車"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
+        assertEquals(listOf("オフ", "自宅", "カフェ", "歩行", "電車"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
         assertEquals(1, ProcessingLevel.of(true, Preset.HOME))
         assertEquals(3, ProcessingLevel.of(true, Preset.WALK))
         assertEquals(0, ProcessingLevel.of(false, Preset.TRAIN))

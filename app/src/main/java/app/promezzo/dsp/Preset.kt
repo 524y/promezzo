@@ -5,8 +5,8 @@ enum class Preset(val label: String, val params: AgcParams) {
     /** 1：静かな室内。弱音を少しだけ持ち上げる。 */
     HOME("自宅", AgcParams(targetLufs = -23.0, maxBoostDb = 6.0)),
 
-    /** 2：自宅と歩行の中間。 */
-    MID("中間", AgcParams(targetLufs = -20.5, maxBoostDb = 9.0)),
+    /** 2：カフェなど、話し声や BGM がある室内。自宅と歩行の中間の強さ。 */
+    MID("カフェ", AgcParams(targetLufs = -20.5, maxBoostDb = 9.0)),
 
     /** 3：屋外を歩きながら。 */
     WALK("歩行", AgcParams(targetLufs = -18.0, maxBoostDb = 12.0)),
