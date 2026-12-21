@@ -34,9 +34,4 @@ class ProcessingLevelTest {
         assertEquals(Preset.TRAIN, off.withLevel(4).preset)
         assertTrue(off.withLevel(4).enabled)
     }
-
-    @Test
-    fun next_cyclesThroughOff() {
-        assertEquals(listOf(1, 2, 3, 4, 0), (0..4).map { ProcessingLevel.next(it) })
-    }
 }

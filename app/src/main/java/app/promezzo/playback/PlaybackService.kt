@@ -7,7 +7,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -15,12 +14,9 @@ import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.resume.ResumeRecorder
 import app.promezzo.resume.ResumeStore
-import app.promezzo.widget.NowPlayingWidget
-import app.promezzo.widget.WidgetState
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
@@ -61,14 +57,6 @@ class PlaybackService : MediaSessionService() {
             sessionPlayer.curveCoordinator = it
         }
         resumeRecorder = ResumeRecorder(player, scope).also { it.start() }
-
-        // ウィジェットの表示を、再生の状態とプリセットの変化に合わせて更新する
-        PlaybackService.player = sessionPlayer
-        sessionPlayer.addListener(object : Player.Listener {
-            override fun onEvents(p: Player, events: Player.Events) =
-                NowPlayingWidget.onStateChanged(this@PlaybackService, WidgetState.of(sessionPlayer))
-        })
-        scope.launch { DspController.settings.collect { NowPlayingWidget.refresh(this@PlaybackService) } }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -81,8 +69,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        player = null
-        NowPlayingWidget.onStateChanged(this, WidgetState())
         curveCoordinator?.stop()
         curveCoordinator = null
         resumeRecorder?.stop()
@@ -94,15 +80,6 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
-    }
-
-    companion object {
-        /**
-         * 再生中のサービスの Player（ウィジェットの操作に使う）。サービスが動いていなければ null。
-         * メインスレッドからだけ触る。
-         */
-        var player: Player? = null
-            private set
     }
 
     /**

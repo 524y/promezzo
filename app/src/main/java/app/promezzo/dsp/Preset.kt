@@ -33,7 +33,4 @@ object ProcessingLevel {
 
     /** 場面の名前（0 は「オフ」）。 */
     fun label(level: Int): String = presetOf(level)?.label ?: "オフ"
-
-    /** ウィジェットのボタンで押すたびに進む次の段階（4 の次は 0）。 */
-    fun next(level: Int): Int = (level + 1) % (MAX + 1)
 }

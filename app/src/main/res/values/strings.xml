@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">promezzo</string>
-    <string name="widget_description">再生中の曲と、再生の操作、処理の強さの切り替え</string>
-    <string name="widget_idle">タップして promezzo を開く</string>
-    <string name="widget_previous">前の曲</string>
-    <string name="widget_next">次の曲</string>
-    <string name="widget_play">再生</string>
-    <string name="widget_pause">一時停止</string>
-    <string name="widget_preset">処理の強さを切り替える</string>
-    <string name="tile_label">処理の強さ</string>
 </resources>
