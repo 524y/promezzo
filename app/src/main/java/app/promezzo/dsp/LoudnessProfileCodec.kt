@@ -27,6 +27,14 @@ object LoudnessProfileCodec {
         data.flush()
     }
 
+    /** 保存した結果が [key] のものか（ヘッダーだけを読む）。 */
+    fun matches(input: InputStream, key: String): Boolean = try {
+        val data = DataInputStream(input.buffered(256))
+        data.readInt() == MAGIC && data.readInt() == VERSION && data.readUTF() == key
+    } catch (e: IOException) {
+        false
+    }
+
     /** 保存した結果を読む。形式が違う、または [key] が一致しないときは null。 */
     fun read(input: InputStream, key: String): FloatArray? = try {
         val data = DataInputStream(input.buffered())

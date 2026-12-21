@@ -13,6 +13,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
+import app.promezzo.resume.ResumeRecorder
+import app.promezzo.resume.ResumeStore
 import app.promezzo.widget.NowPlayingWidget
 import app.promezzo.widget.WidgetState
 import com.google.common.util.concurrent.Futures
@@ -30,12 +32,14 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val scope = MainScope()
     private var curveCoordinator: CurveCoordinator? = null
+    private var resumeRecorder: ResumeRecorder? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         DspController.init(this)
         AnalysisRepository.init(this)
+        ResumeStore.init(this)
         val player = ExoPlayer.Builder(this, ProcessingRenderersFactory(this, DspController.chain))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -56,6 +60,7 @@ class PlaybackService : MediaSessionService() {
             it.start()
             sessionPlayer.curveCoordinator = it
         }
+        resumeRecorder = ResumeRecorder(player, scope).also { it.start() }
 
         // ウィジェットの表示を、再生の状態とプリセットの変化に合わせて更新する
         PlaybackService.player = sessionPlayer
@@ -80,6 +85,8 @@ class PlaybackService : MediaSessionService() {
         NowPlayingWidget.onStateChanged(this, WidgetState())
         curveCoordinator?.stop()
         curveCoordinator = null
+        resumeRecorder?.stop()
+        resumeRecorder = null
         scope.cancel()
         session?.run {
             player.release()

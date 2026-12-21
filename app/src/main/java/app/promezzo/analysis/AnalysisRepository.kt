@@ -101,6 +101,23 @@ object AnalysisRepository {
         return result
     }
 
+    /**
+     * [targets] のうち、解析が終わって保存されている曲の mediaId（一覧の表示用）。
+     * 結果の全体は読まず、ファイルのヘッダーだけで照合する。
+     */
+    suspend fun analyzedIds(targets: List<AnalysisTarget>): Set<String> = withContext(Dispatchers.IO) {
+        targets.filterTo(HashSet()) { isAnalyzedBlocking(it) }.mapTo(HashSet()) { it.mediaId }
+    }
+
+    /** 曲の解析が終わって保存されているか。 */
+    suspend fun isAnalyzed(target: AnalysisTarget): Boolean = withContext(Dispatchers.IO) { isAnalyzedBlocking(target) }
+
+    private fun isAnalyzedBlocking(target: AnalysisTarget): Boolean {
+        if (synchronized(memory) { memory.containsKey(memoryKey(target)) }) return true
+        val f = file(target)
+        return f.exists() && f.inputStream().use { LoudnessProfileCodec.matches(it, target.cacheKey) }
+    }
+
     /** 解析が終わった結果、なければ途中結果を読む。どちらもなければ null。 */
     suspend fun loadProfile(target: AnalysisTarget): LoudnessProfile? {
         load(target)?.let { return LoudnessProfile(it, complete = true) }

@@ -63,6 +63,8 @@ import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
+import app.promezzo.resume.ResumePoint
+import app.promezzo.resume.ResumeRules
 
 /** 一覧の上部のタブ */
 private enum class LibraryTab(val label: String) { COMPOSERS("作曲家"), ALBUMS("アルバム") }
@@ -76,6 +78,8 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
+    val resumePoints by viewModel.resumePoints.collectAsStateWithLifecycle()
+    val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -164,15 +168,29 @@ fun PromezzoApp(viewModel: MainViewModel) {
                             AlbumDetail(
                                 openAlbum,
                                 state.catalog.segmentsByAlbum[openAlbum.key].orEmpty(),
+                                analyzed,
+                                resumePoints,
                                 onPlay = { index -> viewModel.play(openAlbum, index) },
+                                onResume = { point -> viewModel.resume(openAlbum, point) },
                             )
                         } else {
-                            AlbumList(state.albums, albumListState, onOpen = { openAlbumKey = it.key })
+                            val inProgress = remember(state.catalog, resumePoints) {
+                                state.albums.filterTo(HashSet()) { album ->
+                                    state.catalog.segmentsByAlbum[album.key].orEmpty().any { it.id in resumePoints }
+                                }.mapTo(HashSet()) { it.key }
+                            }
+                            AlbumList(state.albums, albumListState, analyzed, inProgress, onOpen = { openAlbumKey = it.key })
                         }
                     LibraryTab.COMPOSERS -> when {
-                        performance != null -> MovementList(performance, onPlay = { index -> viewModel.play(performance, index) })
-                        work != null -> PerformanceList(work, onOpen = { performanceId = it.id })
-                        composer != null -> WorkList(composer.works, workListState, onOpen = { w ->
+                        performance != null -> MovementList(
+                            performance,
+                            analyzed,
+                            resumePoints[performance.id],
+                            onPlay = { index -> viewModel.play(performance, index) },
+                            onResume = { point -> viewModel.resume(performance, point) },
+                        )
+                        work != null -> PerformanceList(work, analyzed, resumePoints, onOpen = { performanceId = it.id })
+                        composer != null -> WorkList(composer.works, workListState, analyzed, resumePoints, onOpen = { w ->
                             workKey = w.key
                             // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
                             performanceId = w.performances.singleOrNull()?.id
@@ -203,7 +221,13 @@ private fun PermissionRequest(onGranted: () -> Unit) {
 }
 
 @Composable
-private fun AlbumList(albums: List<Album>, listState: LazyListState, onOpen: (Album) -> Unit) {
+private fun AlbumList(
+    albums: List<Album>,
+    listState: LazyListState,
+    analyzed: Set<String>,
+    inProgress: Set<String>,
+    onOpen: (Album) -> Unit,
+) {
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("音楽ファイルが見つかりません")
@@ -225,9 +249,16 @@ private fun AlbumList(albums: List<Album>, listState: LazyListState, onOpen: (Al
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        AudioFormatLabel.summary(album.tracks)?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        Text(
+                            listOfNotNull(
+                                if (album.key in inProgress) IN_PROGRESS_LABEL else null,
+                                AudioFormatLabel.summary(album.tracks),
+                                analysisLabel(album.tracks, analyzed),
+                            ).joinToString(" ・ "),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 },
             ) {
@@ -240,7 +271,14 @@ private fun AlbumList(albums: List<Album>, listState: LazyListState, onOpen: (Al
 
 /** アルバムの曲の一覧。作品が複数あるアルバムでは、作品の名前を見出しにする（推定した作品の区切りの確認にもなる）。 */
 @Composable
-private fun AlbumDetail(album: Album, works: List<Performance>, onPlay: (Int) -> Unit) {
+private fun AlbumDetail(
+    album: Album,
+    works: List<Performance>,
+    analyzed: Set<String>,
+    resumePoints: Map<String, ResumePoint>,
+    onPlay: (Int) -> Unit,
+    onResume: (ResumePoint) -> Unit,
+) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
     val first = album.tracks.first()
     // 曲の ID から、その曲で始まる作品
@@ -259,12 +297,21 @@ private fun AlbumDetail(album: Album, works: List<Performance>, onPlay: (Int) ->
                     Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     album.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
                     Text(
-                        listOfNotNull("${album.tracks.size} 曲", formatDuration(album.durationMs), AudioFormatLabel.summary(album.tracks))
-                            .joinToString(" ・ "),
+                        listOfNotNull(
+                            "${album.tracks.size} 曲",
+                            formatDuration(album.durationMs),
+                            AudioFormatLabel.summary(album.tracks),
+                            analysisLabel(album.tracks, analyzed),
+                        ).joinToString(" ・ "),
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+            }
+            // アルバムの作品のうち、最後に聴いていた作品の続き
+            ResumeRules.latest(resumePoints, works.map { it.id })?.second?.let { point ->
+                val track = album.tracks.find { it.id.toString() == point.mediaId }
+                if (track != null) ResumeButton(movementNames[track.id] ?: track.title, point) { onResume(point) }
             }
             HorizontalDivider()
         }
@@ -301,7 +348,7 @@ private fun AlbumDetail(album: Album, works: List<Performance>, onPlay: (Int) ->
                             }
                         }
                     },
-                    trailingContent = { Text(formatDuration(track.durationMs)) },
+                    trailingContent = { TrackTrailing(track, analyzed) },
                 ) {
                     Text(if (workStarts.isNotEmpty()) movementNames[track.id] ?: track.title else track.title)
                 }

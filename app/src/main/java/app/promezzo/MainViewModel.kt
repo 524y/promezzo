@@ -33,6 +33,9 @@ import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
+import app.promezzo.resume.ResumePoint
+import app.promezzo.resume.ResumeRules
+import app.promezzo.resume.ResumeStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +119,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val history = GainHistory(GRAPH_POINTS)
 
+    /** 作品の演奏ごとの、続きから再生する位置 */
+    val resumePoints: StateFlow<Map<String, ResumePoint>> = ResumeStore.points
+
+    private val _analyzedIds = MutableStateFlow<Set<String>>(emptySet())
+
+    /** 解析が終わって保存されている曲の mediaId（一覧の解析済みの印に使う） */
+    val analyzedIds: StateFlow<Set<String>> = _analyzedIds.asStateFlow()
+
     private val uiPrefs = application.getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE)
 
     /** 再生バーの詳細（グラフ、シークバー、処理の設定と状態）を表示するか。次回の起動にも引き継ぐ */
@@ -140,6 +151,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         DspController.init(application)
         AnalysisRepository.init(application)
+        ResumeStore.init(application)
+        // 解析が終わった曲を一覧の印に反映する（途中結果の更新も届くので、保存済みかを確かめる）
+        viewModelScope.launch {
+            AnalysisRepository.analyzed.collect { mediaId ->
+                if (mediaId in _analyzedIds.value) return@collect
+                val track = tracksById[mediaId] ?: return@collect
+                if (AnalysisRepository.isAnalyzed(track.analysisTarget())) _analyzedIds.update { it + mediaId }
+            }
+        }
         viewModelScope.launch {
             val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
             val c = MediaController.Builder(application, token).buildAsync().await()
@@ -180,6 +200,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val catalog = withContext(Dispatchers.Default) { LibraryCatalog.build(albums) }
             _library.value = LibraryState.Loaded(albums, catalog)
             controller?.let { publish(it) }
+            val analyzed = AnalysisRepository.analyzedIds(tracks.map { it.analysisTarget() })
+            _analyzedIds.update { it + analyzed }
         }
     }
 
@@ -195,9 +217,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playItems(performance.tracks.map { it.toMediaItem(performance.id) }, startIndex)
     }
 
-    private fun playItems(items: List<MediaItem>, startIndex: Int) {
+    /** アルバムを、記録した位置（[point]）から続けて再生する。 */
+    fun resume(album: Album, point: ResumePoint) {
+        val index = album.tracks.indexOfFirst { it.id.toString() == point.mediaId }.takeIf { it >= 0 } ?: return
+        val catalog = (_library.value as? LibraryState.Loaded)?.catalog
+        val workIds = catalog?.workIds(album)
+        playItems(album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }, index, ResumeRules.startPositionMs(point))
+    }
+
+    /** 作品の演奏を、記録した位置（[point]）から続けて再生する。 */
+    fun resume(performance: Performance, point: ResumePoint) {
+        val index = performance.tracks.indexOfFirst { it.id.toString() == point.mediaId }.takeIf { it >= 0 } ?: return
+        playItems(performance.tracks.map { it.toMediaItem(performance.id) }, index, ResumeRules.startPositionMs(point))
+    }
+
+    private fun playItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long = 0L) {
         val c = controller ?: return
-        c.setMediaItems(items, startIndex, 0L)
+        c.setMediaItems(items, startIndex, startPositionMs)
         c.prepare()
         c.play()
     }
@@ -220,8 +256,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun loadProfile(mediaId: String?): LoudnessProfile? {
         val track = mediaId?.let { tracksById[it] } ?: return null
-        return AnalysisRepository.loadProfile(AnalysisTarget(mediaId, Uri.parse(track.uri), track.cacheKey))
+        return AnalysisRepository.loadProfile(track.analysisTarget())
     }
+
+    private fun Track.analysisTarget() = AnalysisTarget(id.toString(), Uri.parse(uri), cacheKey)
 
     private var rangeCache: Pair<String, Pair<Double, Double>?>? = null
 
