@@ -53,4 +53,33 @@ class CurveGainTest {
         c.flush()
         assertEquals(12.0, db(c.next(10)[0]), 0.05)
     }
+
+    @Test
+    fun replacedDuringTheFade_continuesWithoutAJump() {
+        // 曲の解析が終わって新しい曲線に移る途中で、次の曲の途中結果が届き、同じ内容の曲線がもう一度届く
+        val c = CurveGain()
+        c.configure(rate)
+        c.set("1", curve(0f), 0)
+        c.next(100)
+        c.set("1", curve(12f), 100_000)
+        val before = c.next(1000)
+        c.set("1", curve(12f), 1_100_000)
+        val after = c.next(1000)
+        assertEquals("ゲインが飛ばない", db(before[999]), db(after[0]), 0.1)
+        assertEquals("移る時間は延びない", 12.0, db(after[999]), 0.05)
+    }
+
+    @Test
+    fun replacedByADifferentCurveDuringTheFade_startsFromTheCurrentGain() {
+        val c = CurveGain()
+        c.configure(rate)
+        c.set("1", curve(0f), 0)
+        c.next(100)
+        c.set("1", curve(12f), 100_000)
+        val before = c.next(1000)
+        c.set("1", curve(3f), 1_100_000)
+        val after = c.next(2000)
+        assertEquals("ゲインが飛ばない", db(before[999]), db(after[0]), 0.1)
+        assertEquals("最後の曲線に移り終わる", 3.0, db(after[1999]), 0.05)
+    }
 }

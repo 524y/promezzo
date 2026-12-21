@@ -8,6 +8,7 @@ import kotlin.math.pow
  *
  * 同じ曲の再生中に曲線が置き換わったとき（方法やプリセットの変更、作品全体の解析が済んだときなど）は、
  * ゲインが急に変わらないよう、前の曲線から新しい曲線へ [REPLACE_FADE_SECONDS] かけて移る。
+ * 移っている途中でさらに置き換わったときは、その時点のゲインから移り始める。
  * 曲が変わったときと [flush]（シーク）の後は、すぐに新しい曲線を使う。
  */
 class CurveGain {
@@ -44,8 +45,13 @@ class CurveGain {
             this.mediaId = mediaId
             fadeRemaining = 0
         } else if (curve !== this.curve && curve != null && linear.isNotEmpty()) {
-            previous = linear
-            fadeRemaining = fadeFrames
+            // 他の曲の解析が進んだだけでも曲線は作り直される。内容が同じなら、移っている途中の状態を続ける
+            if (this.curve?.gainsDb.contentEquals(curve.gainsDb)) {
+                this.curve = curve
+            } else {
+                previous = if (fadeRemaining > 0) blended() else linear
+                fadeRemaining = fadeFrames
+            }
         }
         if (curve !== this.curve) {
             this.curve = curve
@@ -56,6 +62,15 @@ class CurveGain {
             }
         }
         position = positionUs / 1e6 / LoudnessAnalyzer.BLOCK_SECONDS
+    }
+
+    /** 移っている途中の、現在の割合で混ぜた曲線。途中で別の曲線に置き換わったとき、実際のゲインから移り始めるために使う。 */
+    private fun blended(): FloatArray {
+        val t = fadeRemaining.toFloat() / fadeFrames
+        return FloatArray(maxOf(previous.size, linear.size)) { i ->
+            val g = linear[minOf(i, linear.size - 1)]
+            g + (previous[minOf(i, previous.size - 1)] - g) * t
+        }
     }
 
     /** シークなどで再生位置が飛んだとき。曲線の置き換えの途中なら、すぐに新しい曲線にする。 */
