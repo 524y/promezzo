@@ -8,4 +8,5 @@
     <string name="widget_play">再生</string>
     <string name="widget_pause">一時停止</string>
     <string name="widget_preset">処理の強さを切り替える</string>
+    <string name="tile_label">処理の強さ</string>
 </resources>

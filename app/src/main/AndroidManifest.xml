@@ -48,5 +48,17 @@
         <receiver
             android:name=".widget.WidgetActionReceiver"
             android:exported="false" />
+
+        <!-- クイック設定のタイル（処理の強さの切り替え） -->
+        <service
+            android:name=".tile.LevelTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_level"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
