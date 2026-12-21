@@ -15,7 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -72,11 +75,14 @@ fun AlbumArt(albumId: Long, trackUri: String, size: Dp, modifier: Modifier = Mod
     // 小さい表示でも大きい表示でも同じ画像を使えるよう、読み込むサイズを 2 段階にそろえる
     val loadPx = if (px <= 192) 192 else 512
     val key = "$albumId:$loadPx"
-    val bitmap by produceState(AlbumArtCache.get(key), key) {
-        if (value == null && !AlbumArtCache.isMissing(key)) {
+    // produceState の状態は key が変わっても前の値のまま残るので、key ごとに状態を作り直す
+    // （残っていると、再生バーで曲を変えても前のアルバムの画像が表示され続ける）
+    var bitmap by remember(key) { mutableStateOf(AlbumArtCache.get(key)) }
+    LaunchedEffect(key) {
+        if (bitmap == null && !AlbumArtCache.isMissing(key)) {
             val loaded = loadAlbumArt(context, albumId, trackUri, loadPx)
             AlbumArtCache.put(key, loaded)
-            value = loaded
+            bitmap = loaded
         }
     }
     val shape = RoundedCornerShape(size / 12)

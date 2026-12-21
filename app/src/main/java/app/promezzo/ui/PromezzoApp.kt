@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -380,7 +383,12 @@ private fun NowPlayingBar(
     if (!dragging) sliderState.value = state.positionMs.toFloat() / duration
 
     Surface(tonalElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        // 画面の下端のジェスチャーの領域に重ならないよう、ナビゲーションバーの分だけ上げる
+        Column(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
             // 曲の情報と再生の操作。曲の情報を押すと詳細の表示と非表示を切り替える
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
@@ -393,9 +401,14 @@ private fun NowPlayingBar(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = if (showDetails) listOfNotNull(state.subtitle, state.format) else listOfNotNull(state.subtitle)
-                        sub.joinToString(" ・ ").ifEmpty { null }?.let {
+                        state.subtitle?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        // 演奏者の名前が長くても見えるよう、音源の種類は別の行にする
+                        if (showDetails) {
+                            state.format?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -524,14 +537,23 @@ private fun DspDetails(
             }
         }
     }
-    Text(
-        "ゲイン ${formatDb(meter.gainDb)}（${if (meter.usingCurve) "事前解析" else "リアルタイム"}）" +
-            (if (settings.ceiling != VolumeCeiling.OFF) " ・ 上限 ${formatDb(meter.ceilingGainDb)}" else "") +
-            " ・ リミッター ${formatDb(meter.limiterGainDb)}" +
-            if (settings.enabled) "" else "（処理なしで再生中）",
-        style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier.padding(top = 4.dp),
-    )
+    // 行数が変わってパネルの高さが変わらないよう、ゲインの表示は常に 2 行（1 行ずつ省略する）にする
+    val source = if (meter.usingCurve) "事前解析" else "リアルタイム"
+    val gainLine: String
+    val reductionLine: String
+    if (settings.enabled) {
+        gainLine = "ゲイン ${formatDb(meter.gainDb)}（$source）"
+        reductionLine = listOfNotNull(
+            if (settings.ceiling != VolumeCeiling.OFF) "上限 ${formatDb(meter.ceilingGainDb)}" else null,
+            "リミッター ${formatDb(meter.limiterGainDb)}",
+        ).joinToString(" ・ ")
+    } else {
+        // 処理なしのときは、処理の値（止める前のゲインなど）を出さない
+        gainLine = "処理なしで再生中"
+        reductionLine = "ゲイン・上限・リミッターはかけていない"
+    }
+    Text(gainLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+    Text(reductionLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     // 事前解析が正しく働いているかを確かめるための表示
     val details = listOfNotNull(
         if (meter.usingCurve) {
@@ -543,6 +565,6 @@ private fun DspDetails(
         meter.analysisRange?.let { (low, high) -> "解析 弱 ${formatLufs(low)} ・ 強 ${formatLufs(high)}" },
     )
     if (details.isNotEmpty()) {
-        Text(details.joinToString(" ・ "), style = MaterialTheme.typography.labelSmall)
+        Text(details.joinToString(" ・ "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
