@@ -7,7 +7,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -383,10 +387,13 @@ private fun NowPlayingBar(
     if (!dragging) sliderState.value = state.positionMs.toFloat() / duration
 
     Surface(tonalElevation = 3.dp) {
-        // 画面の下端のジェスチャーの領域に重ならないよう、ナビゲーションバーの分だけ上げる
+        // 画面の下端のジェスチャーの領域に重ならないよう上げる。ジェスチャーのバーを表示しない設定では
+        // navigationBars が 0 になるので、上にスワイプする操作の領域（mandatorySystemGestures）と大きいほうを使う
         Column(
             Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Bottom),
+                )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             // 曲の情報と再生の操作。曲の情報を押すと詳細の表示と非表示を切り替える
