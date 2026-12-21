@@ -90,6 +90,10 @@ object ComposerDirectory {
         e("borodin", "ボロディン", "alexander borodin", "borodin", "ボロディン"),
         e("paganini", "パガニーニ", "niccolo paganini", "paganini", "パガニーニ"),
         e("offenbach", "オッフェンバック", "jacques offenbach", "offenbach", "オッフェンバック"),
+        e("kodaly", "コダーイ", "zoltan kodaly", "kodaly", "コダーイ"),
+        e("williams-j", "ジョン・ウィリアムズ", "john williams", "ジョン ウィリアムズ"),
+        // ミュージカルの作詞家と作曲家の 2 人組。タグでは「Lerner / Loewe」のように 2 人を併記する
+        e("lerner-loewe", "ラーナー＆ロウ", "lerner loewe", "lerner and loewe", "alan jay lerner frederick loewe"),
     )
 
     private class Alias(val entry: Entry, val folded: String, val tokens: List<String>, val latin: Boolean)

@@ -118,15 +118,20 @@ object LibraryCatalog {
      */
     private fun sameWork(a: WorkSegment, b: WorkSegment): Boolean {
         // アルバム名を作品名にした演奏は、名前が同じ場合だけまとめる（アルバム名の番号は作品の番号ではない）
-        if (a.fromAlbumTitle || b.fromAlbumTitle) return TextNorm.fold(a.title) == TextNorm.fold(b.title)
+        if (a.fromAlbumTitle || b.fromAlbumTitle) return titleKey(a.title) == titleKey(b.title)
         return sameWork(a.title, b.title)
     }
+
+    /** 作品名の照合用のキー。[TextNorm.fold] に加えて、先頭の英語の冠詞を取り除く（「The Grand Canyon Suite」）。 */
+    private fun titleKey(title: String): String = LEADING_ARTICLE.replace(TextNorm.fold(title), "")
+
+    private val LEADING_ARTICLE = Regex("^(?:the|a|an) ")
 
     fun sameWork(a: String, b: String): Boolean {
         val ia = WorkIdentity.identifiers(a)
         val ib = WorkIdentity.identifiers(b)
         if (WorkIdentity.conflicts(ia, ib)) return false
-        if (TextNorm.fold(a) == TextNorm.fold(b)) return true
+        if (titleKey(a) == titleKey(b)) return true
         if (WorkIdentity.sameCatalog(ia, ib)) return true
         val genre = WorkIdentity.genre(a)
         return genre != null && genre == WorkIdentity.genre(b) && ia["no"] != null && ia["no"] == ib["no"]

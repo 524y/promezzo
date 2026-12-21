@@ -43,6 +43,13 @@ class LibraryCatalogTest {
     }
 
     @Test
+    fun sameWork_ignoresArticleAndKatakanaHyphen() {
+        assertTrue(LibraryCatalog.sameWork("Grand Canyon Suite", "The Grand Canyon Suite"))
+        assertTrue(LibraryCatalog.sameWork("なき王女のためのパヴァ-ヌ", "なき王女のためのパヴァーヌ"))
+        assertFalse(LibraryCatalog.sameWork("Grand Canyon Suite", "Mississippi Suite"))
+    }
+
+    @Test
     fun excerptsAreNotTheWork() {
         assertFalse(LibraryCatalog.sameWork("Ode to Ludwig (based on Ode to Joy from Symphony No. 9)", "交響曲第9番 ニ短調 作品125"))
         assertFalse(LibraryCatalog.sameWork("「アルルの女」 第1組曲", "「カルメン」 第1組曲"))

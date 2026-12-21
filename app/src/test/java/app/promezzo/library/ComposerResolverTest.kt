@@ -37,6 +37,14 @@ class ComposerResolverTest {
     }
 
     @Test
+    fun findIn_addedComposers() {
+        assertEquals(listOf("kodaly"), ComposerDirectory.findIn("Zoltan Kodály (1882-1967)").map { it.id })
+        assertEquals(listOf("williams-j"), ComposerDirectory.findIn("John Williams").map { it.id })
+        assertEquals(listOf("lerner-loewe"), ComposerDirectory.findIn("Lerner/Loewe").map { it.id })
+        assertEquals(listOf("vaughan-williams"), ComposerDirectory.findIn("Ralph Vaughan Williams").map { it.id })
+    }
+
+    @Test
     fun matchPiece_requiresWholeName() {
         assertEquals("grofe", ComposerDirectory.matchPiece("F. グローフェ")?.id)
         assertEquals("bach-js", ComposerDirectory.matchPiece("J.S.バッハ")?.id)

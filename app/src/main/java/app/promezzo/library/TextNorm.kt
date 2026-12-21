@@ -16,9 +16,10 @@ object TextNorm {
     /**
      * 照合用のキー。[nfkc] に加えて、ラテン文字のダイアクリティカルマークを取り除き（Dvořák → dvorak）、
      * 小文字にし、記号を空白にする。仮名の濁点は残す。
+     * カタカナの間のハイフン類は長音符にする（「パヴァ-ヌ」→「パヴァーヌ」）。
      */
     fun fold(s: String): String {
-        val decomposed = Normalizer.normalize(nfkc(s), Normalizer.Form.NFD)
+        val decomposed = Normalizer.normalize(KATAKANA_HYPHEN.replace(nfkc(s), "ー"), Normalizer.Form.NFD)
         val stripped = LATIN_MARKS.replace(decomposed, "")
         val composed = Normalizer.normalize(stripped, Normalizer.Form.NFC)
             .lowercase(Locale.ROOT)
@@ -48,6 +49,7 @@ object TextNorm {
     }
 
     private val WHITESPACE = Regex("\\s+")
+    private val KATAKANA_HYPHEN = Regex("(?<=[\\u30A1-\\u30FA])[-\\u2010-\\u2015\\u2212](?=[\\u30A1-\\u30FA])")
     private val LATIN_MARKS = Regex("[\\u0300-\\u036F]")
 
     /** 文字・数字以外（句読点、括弧、記号）。仮名・漢字は文字として残る。 */
