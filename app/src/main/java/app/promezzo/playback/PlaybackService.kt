@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
+import app.promezzo.resume.QueueStore
 import app.promezzo.resume.ResumeRecorder
 import app.promezzo.resume.ResumeStore
 import com.google.common.util.concurrent.Futures
@@ -36,6 +37,7 @@ class PlaybackService : MediaSessionService() {
         DspController.init(this)
         AnalysisRepository.init(this)
         ResumeStore.init(this)
+        QueueStore.init(this)
         val player = ExoPlayer.Builder(this, ProcessingRenderersFactory(this, DspController.chain))
             .setAudioAttributes(
                 AudioAttributes.Builder()

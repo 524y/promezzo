@@ -33,6 +33,7 @@ import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
+import app.promezzo.resume.QueueStore
 import app.promezzo.resume.ResumePoint
 import app.promezzo.resume.ResumeRules
 import app.promezzo.resume.ResumeStore
@@ -152,6 +153,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         DspController.init(application)
         AnalysisRepository.init(application)
         ResumeStore.init(application)
+        QueueStore.init(application)
         // 解析が終わった曲を一覧の印に反映する（途中結果の更新も届くので、保存済みかを確かめる）
         viewModelScope.launch {
             AnalysisRepository.analyzed.collect { mediaId ->
@@ -165,6 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val c = MediaController.Builder(application, token).buildAsync().await()
             controller = c
             c.addListener(listener)
+            restoreQueue()
             publish(c)
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
@@ -199,6 +202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val albums = LibraryGrouping.groupIntoAlbums(tracks)
             val catalog = withContext(Dispatchers.Default) { LibraryCatalog.build(albums) }
             _library.value = LibraryState.Loaded(albums, catalog)
+            restoreQueue()
             controller?.let { publish(it) }
             val analyzed = AnalysisRepository.analyzedIds(tracks.map { it.analysisTarget() })
             _analyzedIds.update { it + analyzed }
@@ -215,6 +219,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 作品の 1 つの演奏（の楽章）だけを再生キューにして、[startIndex] の楽章から再生する。 */
     fun play(performance: Performance, startIndex: Int) {
         playItems(performance.tracks.map { it.toMediaItem(performance.id) }, startIndex)
+    }
+
+    private var queueRestoreTried = false
+
+    /**
+     * 前回の再生キューを、一時停止の状態で戻す（再生は始めない）。ライブラリの読み込みとサービスへの接続の
+     * 両方が済んだときに 1 回だけ行う。サービスがすでに曲を持っている（画面を閉じても再生を続けていた）ときは戻さない。
+     */
+    private fun restoreQueue() {
+        val c = controller ?: return
+        if (_library.value !is LibraryState.Loaded || queueRestoreTried) return
+        queueRestoreTried = true
+        if (c.mediaItemCount > 0) return
+        val saved = QueueStore.load()?.restore(tracksById.keys) ?: return
+        val items = saved.items.map { tracksById.getValue(it.mediaId).toMediaItem(it.workId) }
+        c.setMediaItems(items, saved.index, saved.positionMs)
+        c.prepare()
     }
 
     /** アルバムを、記録した位置（[point]）から続けて再生する。 */
