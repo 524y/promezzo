@@ -83,6 +83,10 @@ data class DspMeter(
     val curveLengthSeconds: Double = 0.0,
     /** 再生中の曲の解析結果の要約（弱い部分と強い部分のラウドネス）。未解析なら null */
     val analysisRange: Pair<Double, Double>? = null,
+    /** 値の曲 */
+    val mediaId: String? = null,
+    /** ゲインなどの値が、この曲の再生中の処理から取ったものか（起動時に戻したキューで、まだ再生していない曲は false） */
+    val active: Boolean = false,
 )
 
 /**
@@ -172,11 +176,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
                 delay(500)
-                if (c.isPlaying) {
-                    publish(c)
-                    val chain = DspController.chain
-                    val mediaId = c.currentMediaItem?.mediaId
-                    val profile = loadProfile(mediaId)
+                val playing = c.isPlaying
+                if (playing) publish(c)
+                val chain = DspController.chain
+                val mediaId = c.currentMediaItem?.mediaId
+                val profile = loadProfile(mediaId)
+                val range = analysisRange(mediaId, profile)
+                if (playing) {
                     _dspMeter.value = DspMeter(
                         gainDb = chain.appliedGainDb,
                         limiterGainDb = chain.limiterGainDb,
@@ -184,10 +190,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         usingCurve = chain.usingCurve,
                         curvePositionSeconds = chain.curvePositionSeconds,
                         curveLengthSeconds = chain.curveLengthSeconds,
-                        analysisRange = analysisRange(mediaId, profile),
+                        analysisRange = range,
+                        mediaId = mediaId,
+                        active = true,
                     )
-                    publishGraph(c, mediaId, profile)
+                } else if (_dspMeter.value.mediaId != mediaId || !_dspMeter.value.active) {
+                    // 一時停止中（起動時に戻したキューなど）でも、解析の結果とグラフは表示する。
+                    // ゲインの値は処理をしていないのでわからない（一時停止の前に再生していた曲なら、その値を残す）
+                    _dspMeter.value = DspMeter(analysisRange = range, mediaId = mediaId)
                 }
+                publishGraph(c, mediaId, profile, record = playing)
             }
         }
     }
@@ -299,7 +311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var graphCache: Pair<GraphKey, GainGraph>? = null
 
     /** 実際のゲインを記録し、グラフを更新する。 */
-    private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?) {
+    private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?, record: Boolean) {
         val chain = DspController.chain
         val durationMs = player.duration.coerceAtLeast(0)
         if (mediaId == null) {
@@ -307,7 +319,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val actual = if (chain.enabled) chain.appliedGainDb + chain.ceilingGainDb else 0.0
-        history.record(mediaId, player.currentPosition, durationMs, actual)
+        if (record) history.record(mediaId, player.currentPosition, durationMs, actual)
 
         val graph = profile?.let {
             val curve = chain.curves[mediaId]

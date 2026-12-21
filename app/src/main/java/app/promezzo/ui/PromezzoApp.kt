@@ -39,7 +39,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LinearProgressIndicator
@@ -380,11 +379,10 @@ private fun NowPlayingBar(
     onAccent: (AccentHandling) -> Unit,
     onCeiling: (VolumeCeiling) -> Unit,
 ) {
-    // スライダー操作中は再生位置の更新で表示が戻らないよう、ドラッグ中の値を別に持つ
-    var dragging by remember { mutableStateOf(false) }
-    val sliderState = remember { SliderState() }
+    // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
+    var dragValue by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
-    if (!dragging) sliderState.value = state.positionMs.toFloat() / duration
+    val progress = (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
 
     Surface(tonalElevation = 3.dp) {
         // 画面の下端のジェスチャーの領域に重ならないよう上げる。ジェスチャーのバーを表示しない設定では
@@ -431,15 +429,13 @@ private fun NowPlayingBar(
             }
             if (showDetails) {
                 GainGraphView(gainGraph, Modifier.fillMaxWidth().padding(top = 4.dp))
+                // タップでもドラッグでも、指を離したときにその位置へシークする
                 Slider(
-                    state = sliderState,
-                    onValueChange = {
-                        dragging = true
-                        sliderState.value = it
-                    },
+                    value = dragValue ?: progress,
+                    onValueChange = { dragValue = it },
                     onValueChangeFinished = {
-                        onSeek((sliderState.value * duration).toLong())
-                        dragging = false
+                        dragValue?.let { onSeek((it * duration).toLong()) }
+                        dragValue = null
                     },
                 )
                 Text(
@@ -448,7 +444,7 @@ private fun NowPlayingBar(
                 )
             } else {
                 LinearProgressIndicator(
-                    progress = { sliderState.value },
+                    progress = { progress },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 )
             }
@@ -548,7 +544,10 @@ private fun DspDetails(
     val source = if (meter.usingCurve) "事前解析" else "リアルタイム"
     val gainLine: String
     val reductionLine: String
-    if (settings.enabled) {
+    if (settings.enabled && !meter.active) {
+        gainLine = "一時停止中"
+        reductionLine = "ゲイン・上限・リミッターは再生中に表示する"
+    } else if (settings.enabled) {
         gainLine = "ゲイン ${formatDb(meter.gainDb)}（$source）"
         reductionLine = listOfNotNull(
             if (settings.ceiling != VolumeCeiling.OFF) "上限 ${formatDb(meter.ceilingGainDb)}" else null,
