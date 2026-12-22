@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class DspSettings(
     val preset: Preset = Preset.WALK,
     val enabled: Boolean = true,
-    /** 事前解析で、短い強音の手前でどれだけ下げておくか */
+    /** ブースト過大の箇所で、超えた分をどれだけ下げるか */
     val accent: AccentHandling = AccentHandling.BALANCED,
 ) {
     /** 処理の強さ 0〜4（[ProcessingLevel]） */

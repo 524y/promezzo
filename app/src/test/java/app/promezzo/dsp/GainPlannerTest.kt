@@ -88,15 +88,65 @@ class GainPlannerTest {
         val balanced = GainPlanner.planContinuous(p, params, AccentHandling.BALANCED, range)
         val preLower = GainPlanner.planContinuous(p, params, AccentHandling.PRE_LOWER, range)
         val accent = 30.2
-        // 「前もって下げる」は強音を目標に合わせる +2 dB 近くまで下げる
-        assertTrue("前もって下げる ${at(preLower, accent)}", at(preLower, accent) < 3.0)
-        // 「残す」は短い強音の影響を受けない（中央値で測るため）
-        assertEquals("残す", 12.0, at(keep, accent), 0.01)
-        // 「折衷」はその間
-        assertTrue("折衷 ${at(balanced, accent)}", at(balanced, accent) < at(keep, accent) - 3)
-        assertTrue(at(balanced, accent) > at(preLower, accent) + 3)
+        // 弱音のゲインは +12 dB、強音を目標に合わせるゲインは +2 dB。「残す」はその中間（既定の割合 0.5）のまま
+        assertEquals("残す", 7.0, at(keep, accent), 0.7)
+        // 「前もって下げる」は、作品の強い部分の処理後の音量（-18 LUFS）まで下げる
+        assertEquals("前もって下げる", 2.0, at(preLower, accent), 0.8)
+        assertEquals("折衷", 4.5, at(balanced, accent), 0.8)
         // 強音から十分離れた弱音は、どの設定でも上限まで持ち上げる
         for (c in listOf(keep, balanced, preLower)) assertEquals(12.0, at(c, 10.0), 0.01)
+    }
+
+    private fun planOne(p: FloatArray, accent: AccentHandling, params: GainParams) =
+        GainPlanner.plan(listOf(LoudnessProfile(p, true)), params, accent)[0]!!
+
+    @Test
+    fun overBoost_isMarkedAtTheAccent_regardlessOfSetting() {
+        // 長く続く強音（-16）と、弱音の中の短い強音（-18）
+        val p = profile(30.0 to -40.0, 20.0 to -16.0, 30.0 to -40.0, 0.5 to -18.0, 30.0 to -40.0)
+        for (accent in AccentHandling.entries) {
+            val marks = planOne(p, accent, Preset.TRAIN.params).overBoost
+            assertEquals("$accent $marks", 1, marks.size)
+            assertEquals(80.0, marks[0] / 10.0, 0.4)
+        }
+    }
+
+    @Test
+    fun smallRiseInQuietPassage_isNotMarked_andSettingChangesNothing() {
+        // 弱音の中の -42 → -30 LUFS は、ブーストしても作品の強い部分（-16）より小さい
+        val p = profile(30.0 to -42.0, 1.0 to -30.0, 30.0 to -42.0, 30.0 to -16.0, 30.0 to -28.0, 1.0 to -22.0, 20.0 to -28.0)
+        val curves = AccentHandling.entries.map { planOne(p, it, Preset.TRAIN.params) }
+        for (c in curves) {
+            assertEquals(emptyList<Int>(), c.overBoost)
+            assertArrayEquals(curves[0].gainsDb, c.gainsDb, 0f)
+        }
+    }
+
+    @Test
+    fun setting_changesOnlyAroundTheOverBoost() {
+        val p = profile(30.0 to -40.0, 20.0 to -16.0, 30.0 to -40.0, 0.5 to -18.0, 30.0 to -40.0)
+        val keep = planOne(p, AccentHandling.KEEP, Preset.TRAIN.params).gainsDb
+        val lower = planOne(p, AccentHandling.PRE_LOWER, Preset.TRAIN.params).gainsDb
+        assertTrue(at(lower, 80.2) < at(keep, 80.2) - 3)
+        for (i in keep.indices) if (i !in 700..920) assertEquals("$i", keep[i], lower[i], 0f)
+    }
+
+    @Test
+    fun sustainedLoudPassages_areNotMarked() {
+        // 強い部分の中の、95% 点より大きい山
+        val p = profile(60.0 to -36.0, 40.0 to -20.0, 1.0 to -15.0, 20.0 to -20.0)
+        for (preset in Preset.entries) {
+            assertEquals("$preset", emptyList<Int>(), planOne(p, AccentHandling.BALANCED, preset.params).overBoost)
+        }
+    }
+
+    @Test
+    fun overBoost_positionIsWithinItsOwnTrack() {
+        val first = LoudnessProfile(profile(30.0 to -40.0, 20.0 to -16.0), true)
+        val second = LoudnessProfile(profile(30.0 to -40.0, 0.5 to -18.0, 30.0 to -40.0), true)
+        val curves = GainPlanner.plan(listOf(first, second), Preset.TRAIN.params, AccentHandling.BALANCED)
+        assertEquals(emptyList<Int>(), curves[0]!!.overBoost)
+        assertEquals(30.0, curves[1]!!.overBoost.single() / 10.0, 0.4)
     }
 
     @Test

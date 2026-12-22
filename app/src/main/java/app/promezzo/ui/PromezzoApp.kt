@@ -514,9 +514,9 @@ private fun DspDetails(
     meter: DspMeter,
     onAccent: (AccentHandling) -> Unit,
 ) {
-    // 事前解析で、短い強音をどう扱うか（聴き比べて決めるための設定）
+    // 事前解析で、ブーストで作品の強い部分より大きくなる箇所をどう扱うか（聴き比べて決めるための設定）
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("急な強音", style = MaterialTheme.typography.labelLarge)
+        Text("ブースト過大", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.width(12.dp))
         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
             AccentHandling.entries.forEachIndexed { index, accent ->

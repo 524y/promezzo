@@ -33,7 +33,7 @@ private const val GAIN_MAX = 18f
 /**
  * 再生中の曲の音量とゲインのグラフ。横軸は曲全体で、縦線が再生位置。
  *
- * - 上段：元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、急な強音の位置（上端の三角形）
+ * - 上段：元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、ブースト過大の位置（上端の三角形）
  * - 下段：ゲイン曲線（薄い線）と、実際にかけたゲインの記録（主色）。0 dB の線を引く
  *
  * 未解析の曲は上段を描かず、下段の実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
@@ -46,7 +46,7 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
     val curveColor = colors.tertiary.copy(alpha = 0.6f)
     val guideColor = colors.outline
     val playheadColor = colors.onSurface
-    val suddenColor = colors.error
+    val overBoostColor = colors.error
     val graph = state.graph
 
     Column(modifier) {
@@ -55,7 +55,7 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
             Legend("処理後", outputColor)
             Legend("目標", guideColor)
             if (graph != null) {
-                SuddenLoudLegend(graph.suddenLoud.size, suddenColor)
+                OverBoostLegend(graph.overBoost.size, overBoostColor)
             } else {
                 Text("未解析", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
@@ -67,7 +67,7 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
                 drawSeries(graph.inputLufs, inputColor, ::y)
                 drawSeries(graph.outputLufs, outputColor, ::y)
                 if (graph.analyzedFraction < 1f) drawVertical(graph.analyzedFraction, guideColor, dashed = true)
-                graph.suddenLoud.forEach { drawMark(size.width * it, suddenColor) }
+                graph.overBoost.forEach { drawMark(size.width * it, overBoostColor) }
                 drawVertical(state.position, playheadColor, dashed = false)
             }
         }
@@ -103,11 +103,11 @@ private fun Legend(label: String, color: Color) {
 }
 
 @Composable
-private fun SuddenLoudLegend(count: Int, color: Color) {
+private fun OverBoostLegend(count: Int, color: Color) {
     Canvas(Modifier.width(8.dp).height(8.dp)) { drawMark(size.width / 2, color) }
     Spacer(Modifier.width(4.dp))
     Text(
-        "急な強音 $count か所",
+        "ブースト過大 $count か所",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,

@@ -342,7 +342,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val key = GraphKey(mediaId, it.energies.size, curve, durationMs)
             graphCache?.takeIf { (k, _) -> k == key }?.second
                 ?: withContext(Dispatchers.Default) {
-                    GainGraph.build(it.energies, curve?.gainsDb, durationMs / 1000.0, GRAPH_POINTS)
+                    GainGraph.build(
+                        it.energies,
+                        curve?.gainsDb,
+                        durationMs / 1000.0,
+                        GRAPH_POINTS,
+                        curve?.overBoost.orEmpty(),
+                    )
                 }.also { g -> graphCache = key to g }
         }
         val settings = dspSettings.value

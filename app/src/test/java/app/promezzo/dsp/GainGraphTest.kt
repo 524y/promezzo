@@ -38,12 +38,12 @@ class GainGraphTest {
     }
 
     @Test
-    fun suddenLoud_isPlacedOnTheWholeTrack() {
-        // 40 秒の曲の、最初の 20 秒だけ解析済み。10 秒の位置に急な強音がある
+    fun overBoost_isPlacedOnTheWholeTrack() {
+        // 40 秒の曲の、最初の 20 秒だけ解析済み。10 秒の位置にブースト過大がある
         val energies = FloatArray(200) { if (it < 100) energy(-36.0) else energy(-14.0) }
-        val g = GainGraph.build(energies, null, durationSeconds = 40.0, points = 4)
-        assertEquals(1, g.suddenLoud.size)
-        assertEquals(0.25f, g.suddenLoud[0], 0.001f)
+        val g = GainGraph.build(energies, null, durationSeconds = 40.0, points = 4, overBoost = listOf(100))
+        assertEquals(1, g.overBoost.size)
+        assertEquals(0.25f, g.overBoost[0], 0.001f)
     }
 
     @Test
