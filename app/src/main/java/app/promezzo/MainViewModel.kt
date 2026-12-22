@@ -30,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.GainMethod
-import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
@@ -72,13 +71,17 @@ data class NowPlaying(
     val trackUri: String? = null,
 )
 
+/** 再生バーに出す、ゲイン曲線の状態の知らせ。 */
+enum class CurveNotice(val text: String) {
+    WAITING("解析中：ゲイン曲線ができるまで待っています"),
+    NO_CURVE("ゲイン曲線がないため、元の音量で再生しています"),
+}
+
 /** 処理の現在のゲイン（表示用）。 */
 data class DspMeter(
     val gainDb: Double = 0.0,
     val limiterGainDb: Double = 0.0,
-    /** 音量上限で下げているゲイン（dB、0 以下） */
-    val ceilingGainDb: Double = 0.0,
-    /** 事前解析のゲイン曲線を使っているか（false ならリアルタイム AGC） */
+    /** 事前解析のゲイン曲線を使っているか（false なら 0 dB で再生している） */
     val usingCurve: Boolean = false,
     /** ゲイン曲線上の位置と長さ（秒）。再生位置と合っているかの確認用 */
     val curvePositionSeconds: Double = 0.0,
@@ -97,7 +100,7 @@ data class DspMeter(
  * 再生中の曲の音量とゲインのグラフ（表示用）。
  *
  * @param graph 事前解析の結果とゲイン曲線から作ったグラフ。未解析なら null
- * @param history 実際にかけたゲイン（ゲイン曲線またはリアルタイム AGC と、音量上限の合計）の記録
+ * @param history 実際にかけたゲインの記録
  * @param position 再生位置（曲全体に対する割合）
  */
 class GainGraphState(
@@ -105,7 +108,6 @@ class GainGraphState(
     val history: FloatArray = FloatArray(0),
     val position: Float = 0f,
     val targetLufs: Double = 0.0,
-    val ceilingLufs: Double? = null,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -122,6 +124,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _dspMeter = MutableStateFlow(DspMeter())
     val dspMeter: StateFlow<DspMeter> = _dspMeter.asStateFlow()
+
+    private val _curveNotice = MutableStateFlow<CurveNotice?>(null)
+    val curveNotice: StateFlow<CurveNotice?> = _curveNotice.asStateFlow()
 
     private val _gainGraph = MutableStateFlow(GainGraphState())
     val gainGraph: StateFlow<GainGraphState> = _gainGraph.asStateFlow()
@@ -184,13 +189,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (playing) publish(c)
                 val chain = DspController.chain
                 val mediaId = c.currentMediaItem?.mediaId
+                // 自動で次の曲に進むときなどは、Player が再生中のまま待つので、isPlaying だけでは判断できない
+                val holding = chain.hold.holding && c.playWhenReady
+                _curveNotice.value = when {
+                    !chain.enabled -> null
+                    holding -> CurveNotice.WAITING
+                    playing && !chain.usingCurve -> CurveNotice.NO_CURVE
+                    else -> null
+                }
                 val profile = loadProfile(mediaId)
                 val range = analysisRange(mediaId, profile)
                 if (playing) {
                     _dspMeter.value = DspMeter(
                         gainDb = chain.appliedGainDb,
                         limiterGainDb = chain.limiterGainDb,
-                        ceilingGainDb = chain.ceilingGainDb,
                         usingCurve = chain.usingCurve,
                         curvePositionSeconds = chain.curvePositionSeconds,
                         curveLengthSeconds = chain.curveLengthSeconds,
@@ -204,7 +216,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // ゲインの値は処理をしていないのでわからない（一時停止の前に再生していた曲なら、その値を残す）
                     _dspMeter.value = DspMeter(analysisRange = range, mediaId = mediaId)
                 }
-                publishGraph(c, mediaId, profile, record = playing)
+                publishGraph(c, mediaId, profile, record = playing && !holding)
             }
         }
     }
@@ -323,7 +335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _gainGraph.value = GainGraphState()
             return
         }
-        val actual = if (chain.enabled) chain.appliedGainDb + chain.ceilingGainDb else 0.0
+        val actual = if (chain.enabled) chain.appliedGainDb else 0.0
         if (record) history.record(mediaId, player.currentPosition, durationMs, actual)
 
         val graph = profile?.let {
@@ -340,7 +352,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             history = history.snapshot(),
             position = if (durationMs > 0) (player.currentPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
             targetLufs = settings.preset.params.targetLufs,
-            ceilingLufs = settings.ceiling.ceilingLufs(settings.preset.params),
         )
     }
 
@@ -353,9 +364,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGainMethod(method: GainMethod) =
         DspController.update(getApplication(), dspSettings.value.copy(method = method))
-
-    fun setVolumeCeiling(ceiling: VolumeCeiling) =
-        DspController.update(getApplication(), dspSettings.value.copy(ceiling = ceiling))
 
 
     private fun publish(player: Player) {

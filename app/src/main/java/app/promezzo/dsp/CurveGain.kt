@@ -87,7 +87,7 @@ class CurveGain {
     fun fill(gains: FloatArray, frameCount: Int): Boolean {
         val c = curve
         // 解析が途中の曲線は範囲を過ぎたら使わない。完了した曲線も、曲の長さを大きく超えた位置
-        // （位置の対応がずれた場合）ではゲインを固定せず、リアルタイム AGC に任せる
+        // （位置の対応がずれた場合）では使わない（元の音量に戻す）
         val end = if (c != null && c.complete) linear.size - 1 + OUT_OF_RANGE_BLOCKS else linear.size - 1
         if (c == null || linear.isEmpty() || position >= end || position < -OUT_OF_RANGE_BLOCKS) {
             position += blocksPerFrame * frameCount

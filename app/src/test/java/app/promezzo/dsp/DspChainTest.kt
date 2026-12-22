@@ -16,52 +16,30 @@ class DspChainTest {
     private fun quiet(seconds: Double, startFrame: Long = 0) =
         sine(rate, 2, seconds, 10.0.pow(-40.0 / 20), startFrame = startFrame)
 
+    private fun flat(db: Float, blocks: Int = 1000, complete: Boolean = true) =
+        GainCurve(FloatArray(blocks) { db }, complete)
+
+    private fun chain(enabled: Boolean = true, vararg curves: Pair<String, GainCurve>) =
+        DspChain(enabled).apply {
+            configure(rate, 2)
+            this.curves = mapOf(*curves)
+            setPosition("1", 0)
+        }
+
     @Test
     fun disabled_outputsOriginalDelayedByLatency() {
-        val chain = DspChain(Preset.TRAIN, enabled = false).apply { configure(rate, 2) }
-        // +18 dB まで上がるのに、測定の待ち 1 秒と 1 dB / 1 秒で 19 秒かかる
-        val input = quiet(25.0)
+        val chain = chain(enabled = false, "1" to flat(18f))
+        val input = quiet(3.0)
         val output = input.copyOf()
         processInChunks(chain, output, 2)
         for (i in latency * 2 until output.size) assertEquals(input[i - latency * 2], output[i], 0f)
-        // 処理なしでも AGC は測定を続けている
-        assertEquals(18.0, chain.agcGainDb, 1e-9)
-    }
-
-    @Test
-    fun presets_limitBoost() {
-        for ((preset, expected) in listOf(Preset.HOME to 6.0, Preset.MID to 9.0, Preset.WALK to 12.0, Preset.TRAIN to 18.0)) {
-            val chain = DspChain(preset).apply { configure(rate, 2) }
-            processInChunks(chain, quiet(60.0), 2)
-            assertEquals(preset.name, expected, chain.agcGainDb, 1e-9)
-        }
-    }
-
-    @Test
-    fun presetChange_isAppliedWithoutReconfigure() {
-        val chain = DspChain(Preset.TRAIN).apply { configure(rate, 2) }
-        processInChunks(chain, quiet(60.0), 2)
-        assertEquals(18.0, chain.agcGainDb, 1e-9)
-        chain.preset = Preset.HOME
-        // 1 dB / 0.2 秒で下がるので、12 dB 下がるのに 2.4 秒
-        processInChunks(chain, quiet(3.0), 2)
-        assertEquals(6.0, chain.agcGainDb, 1e-9)
-    }
-
-    @Test
-    fun requestGainReset_isAppliedBeforeNextBuffer() {
-        val chain = DspChain(Preset.TRAIN).apply { configure(rate, 2) }
-        processInChunks(chain, quiet(30.0), 2)
-        assertEquals(18.0, chain.agcGainDb, 1e-9)
-        chain.requestGainReset()
-        assertEquals("要求しただけでは変わらない", 18.0, chain.agcGainDb, 1e-9)
-        chain.process(FloatArray(2 * 480), 480)
-        assertEquals(0.0, chain.agcGainDb, 0.0)
+        // 処理なしでも、処理ありに戻すときのためにゲインは求めている
+        assertEquals(18.0, chain.appliedGainDb, 1e-3)
     }
 
     @Test
     fun toggling_crossfadesWithoutJumps() {
-        val chain = DspChain(Preset.TRAIN).apply { configure(rate, 2) }
+        val chain = chain(enabled = true, "1" to flat(18f))
         processInChunks(chain, quiet(60.0), 2)
 
         // 切り替えの前後を含む 1 秒を、途中で処理なしにして出力の連続性を見る
@@ -90,42 +68,35 @@ class DspChainTest {
     }
 
     @Test
-    fun curve_isUsedWhenAvailable_andAgcKeepsMeasuring() {
-        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
-        // 曲 "1" には +3 dB の一定のゲイン曲線を用意する
-        chain.curves = mapOf("1" to GainCurve(FloatArray(600) { 3f }, complete = true))
-        chain.setPosition("1", 0)
-        val input = quiet(30.0)
+    fun curve_isApplied() {
+        val chain = chain(enabled = true, "1" to flat(3f))
+        val input = quiet(3.0)
         val output = input.copyOf()
         processInChunks(chain, output, 2)
         assertTrue(chain.usingCurve)
         assertEquals(3.0, chain.appliedGainDb, 1e-3)
-        // 出力は +3 dB（遅延あり）
         val i = output.size - 2
         assertEquals(input[i - latency * 2] * 10.0.pow(3.0 / 20).toFloat(), output[i], 1e-6f)
-        // リアルタイム AGC は測定を続けていて、+12 dB まで上がっている
-        assertEquals(12.0, chain.agcGainDb, 1e-9)
     }
 
     @Test
-    fun switchingToTrackWithoutCurve_crossfadesToAgc() {
-        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
-        chain.curves = mapOf("1" to GainCurve(FloatArray(600) { 3f }, complete = true))
-        chain.setPosition("1", 0)
-        processInChunks(chain, quiet(30.0), 2)
-        // ギャップレスで曲線のない曲 "2" へ（flush なし）
+    fun switchingToTrackWithoutCurve_fadesToOriginalLevel() {
+        val chain = chain(enabled = true, "1" to flat(12f))
+        processInChunks(chain, quiet(3.0), 2)
+        // ギャップレスで、解析できない曲 "2" へ（flush なし）
         chain.setPosition("2", 0)
         processInChunks(chain, quiet(1.0), 2)
-        assertTrue("切り替えの途中 ${chain.appliedGainDb}", chain.appliedGainDb > 3.5 && chain.appliedGainDb < 11.5)
+        assertTrue("切り替えの途中 ${chain.appliedGainDb}", chain.appliedGainDb > 1.0 && chain.appliedGainDb < 11.0)
         processInChunks(chain, quiet(1.5), 2)
-        assertEquals(12.0, chain.appliedGainDb, 1e-3)
+        assertEquals(0.0, chain.appliedGainDb, 1e-3)
         assertTrue(!chain.usingCurve)
     }
 
     @Test
     fun seek_snapsToCurveImmediately() {
-        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
-        processInChunks(chain, quiet(30.0), 2)
+        val chain = chain()
+        processInChunks(chain, quiet(3.0), 2)
+        assertEquals(0.0, chain.appliedGainDb, 1e-9)
         chain.curves = mapOf("1" to GainCurve(FloatArray(600) { if (it < 300) 1f else 5f }, complete = true))
         chain.flush()
         chain.setPosition("1", 40_000_000) // 40 秒の位置（+5 dB の区間）
@@ -134,17 +105,22 @@ class DspChainTest {
     }
 
     @Test
-    fun partialCurve_fallsBackToAgcBeyondAnalyzedPart() {
-        val chain = DspChain(Preset.WALK).apply { configure(rate, 2) }
-        processInChunks(chain, quiet(30.0), 2) // AGC は +12 dB
-        chain.flush()
-        // 解析が途中で、最初の 5 秒分だけ +3 dB の曲線がある
-        chain.curves = mapOf("1" to GainCurve(FloatArray(50) { 3f }, complete = false))
-        chain.setPosition("1", 0)
-        processInChunks(chain, quiet(4.0), 2)
-        assertEquals(3.0, chain.appliedGainDb, 1e-3)
-        // 曲線の範囲を過ぎると、リアルタイム AGC へ 2 秒で移る
-        processInChunks(chain, quiet(4.0), 2)
-        assertEquals(12.0, chain.appliedGainDb, 1e-3)
+    fun missingCurve_holdsUntilCurveArrives() {
+        val chain = chain()
+        assertTrue(chain.shouldHold("1", 0))
+        assertTrue(!chain.isReady("1", 0))
+        chain.curves = mapOf("1" to flat(3f, blocks = 50, complete = false))
+        assertTrue(!chain.shouldHold("1", 0))
+        assertTrue(chain.isReady("1", 0))
+    }
+
+    @Test
+    fun disabled_neverHolds() {
+        val chain = chain(enabled = true)
+        assertTrue(chain.shouldHold("1", 0))
+        chain.enabled = false
+        assertTrue(!chain.shouldHold("1", 0))
+        assertTrue(!chain.hold.holding)
+        assertTrue(chain.isReady("1", 0))
     }
 }

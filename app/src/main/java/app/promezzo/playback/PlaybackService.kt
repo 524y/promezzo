@@ -1,7 +1,9 @@
 package app.promezzo.playback
 
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -12,6 +14,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
+import app.promezzo.dsp.CurveHold
 import app.promezzo.resume.QueueStore
 import app.promezzo.resume.ResumeRecorder
 import app.promezzo.resume.ResumeStore
@@ -30,6 +33,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private var curveCoordinator: CurveCoordinator? = null
     private var resumeRecorder: ResumeRecorder? = null
+    private var waitLock: WakeWaitLock? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -49,8 +53,12 @@ class PlaybackService : MediaSessionService() {
             // ヘッドホンの接続が切れたら一時停止する（スピーカーから突然音が出るのを防ぐ）
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            // 曲線ができるのを待つ間（最大 CurveHold.LIMIT_MS）、再生中のまま位置が進まないことがある。
+            // 既定の 10 秒では「再生が止まっている」というエラーになるので延ばす
+            .setStuckPlayingDetectionTimeoutMs((CurveHold.LIMIT_MS * 2).toInt())
             .build()
-        val sessionPlayer = GainResettingPlayer(player, DspController.chain, scope)
+        val lock = WakeWaitLock(this).also { waitLock = it }
+        val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock)
         session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(Callback())
             .build()
@@ -76,12 +84,25 @@ class PlaybackService : MediaSessionService() {
         resumeRecorder?.stop()
         resumeRecorder = null
         scope.cancel()
+        waitLock?.release()
+        waitLock = null
         session?.run {
             player.release()
             release()
         }
         session = null
         super.onDestroy()
+    }
+
+    private class WakeWaitLock(context: Context) : CurveWaitingPlayer.WaitLock {
+        private val lock = context.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "promezzo:curve-wait")
+            .apply { setReferenceCounted(false) }
+
+        override fun acquire(timeoutMs: Long) = lock.acquire(timeoutMs)
+        override fun release() {
+            if (lock.isHeld) lock.release()
+        }
     }
 
     /**

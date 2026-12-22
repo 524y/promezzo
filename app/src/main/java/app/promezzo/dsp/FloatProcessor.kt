@@ -24,4 +24,10 @@ interface FloatProcessor {
      * 位置がわからないときは呼ばれない。
      */
     fun setPosition(mediaId: String, positionUs: Long) {}
+
+    /**
+     * 曲（[mediaId]）の [positionUs] から始まるバッファを、まだ処理できない（準備ができるまで待つ）か。
+     * true の間、呼び出し元は [setPosition] と [process] を呼ばず、同じバッファでもう一度調べる。
+     */
+    fun shouldHold(mediaId: String, positionUs: Long): Boolean = false
 }

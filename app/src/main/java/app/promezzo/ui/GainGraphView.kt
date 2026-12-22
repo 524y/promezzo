@@ -33,7 +33,7 @@ private const val GAIN_MAX = 18f
 /**
  * 再生中の曲の音量とゲインのグラフ。横軸は曲全体で、縦線が再生位置。
  *
- * - 上段：元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）と音量上限（赤の点線）
+ * - 上段：元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）
  * - 下段：ゲイン曲線（薄い線）と、実際にかけたゲインの記録（主色）。0 dB の線を引く
  *
  * 未解析の曲は上段を描かず、下段の実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
@@ -45,7 +45,6 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
     val outputColor = colors.primary
     val curveColor = colors.tertiary.copy(alpha = 0.6f)
     val guideColor = colors.outline
-    val ceilingColor = colors.error
     val playheadColor = colors.onSurface
     val graph = state.graph
 
@@ -54,7 +53,6 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
             Legend("元の音量", inputColor)
             Legend("処理後", outputColor)
             Legend("目標", guideColor)
-            if (state.ceilingLufs != null) Legend("上限", ceilingColor)
             if (graph == null) {
                 Text("未解析", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
@@ -63,7 +61,6 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
             Canvas(Modifier.fillMaxWidth().height(56.dp).padding(top = 2.dp)) {
                 fun y(lufs: Float) = size.height * (1 - (lufs.coerceIn(LOUDNESS_MIN, LOUDNESS_MAX) - LOUDNESS_MIN) / (LOUDNESS_MAX - LOUDNESS_MIN))
                 drawHorizontal(y(state.targetLufs.toFloat()), guideColor, dashed = true)
-                state.ceilingLufs?.let { drawHorizontal(y(it.toFloat()), ceilingColor, dashed = true) }
                 drawSeries(graph.inputLufs, inputColor, ::y)
                 drawSeries(graph.outputLufs, outputColor, ::y)
                 if (graph.analyzedFraction < 1f) drawVertical(graph.analyzedFraction, guideColor, dashed = true)

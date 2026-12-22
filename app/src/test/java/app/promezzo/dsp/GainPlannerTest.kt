@@ -11,7 +11,7 @@ import kotlin.math.pow
 
 class GainPlannerTest {
 
-    private val params = AgcParams(targetLufs = -18.0, maxBoostDb = 12.0)
+    private val params = GainParams(targetLufs = -18.0, maxBoostDb = 12.0)
 
     /** ラウドネスが [lufs] のブロックのエネルギー */
     private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()
@@ -34,7 +34,7 @@ class GainPlannerTest {
             val blocks = analyzer.finish()
             assertEquals("端数のブロックも含める", 21, blocks.size)
             // 1 kHz のステレオ正弦波で振幅 -20 dBFS なら -20 LUFS 付近（最初のブロックはフィルターの立ち上がりを含む）
-            assertEquals(-20.0, AutoGainControl.energyToLufs(blocks[10].toDouble()), 0.1)
+            assertEquals(-20.0, Loudness.energyToLufs(blocks[10].toDouble()), 0.1)
         }
     }
 
@@ -48,18 +48,21 @@ class GainPlannerTest {
     }
 
     @Test
-    fun ceiling_lowersLoudPassageBelowOriginal_inAdvance() {
-        // 弱音 40 秒 → 強音（-8 LUFS）20 秒。上限 -12 LUFS なので、強音は 4 dB 下げる
-        val energies = profile(40.0 to -36.0, 20.0 to -8.0)
-        val curve = GainPlanner.planContinuous(energies, params, AccentHandling.KEEP, ceilingLufs = -12.0)
-        assertEquals(-4.0, at(curve, 50.0), 0.01)
-        // 強音が始まる時点で、すでに上限に収まるところまで下がっている
-        assertTrue("強音の開始時 ${at(curve, 40.0)}", at(curve, 40.0) < -3.0)
-        // 弱音は上限と関係なく持ち上げる
+    fun loudPassageAboveCeiling_keepsOriginalLevel() {
+        // 弱音 40 秒 → 強音（-4 LUFS）20 秒。上限は -18 + 10 = -8 LUFS だが、元の音量より下げない
+        val curve = GainPlanner.planContinuous(profile(40.0 to -36.0, 20.0 to -4.0), params, AccentHandling.KEEP)
+        assertEquals(0.0, at(curve, 50.0), 0.0)
         assertEquals(12.0, at(curve, 20.0), 0.01)
-        // 上限がなければ強音は元の音量のまま
-        val free = GainPlanner.planContinuous(energies, params, AccentHandling.KEEP)
-        assertEquals(0.0, at(free, 50.0), 0.01)
+        assertTrue(curve.all { it >= 0f })
+    }
+
+    @Test
+    fun shortAccent_isNotRaisedAboveCeiling() {
+        // 弱音の中の 2 秒の強音（-14 LUFS）。上限 -8 LUFS なので、持ち上げるのは 6 dB まで
+        val p = profile(30.0 to -36.0, 2.0 to -14.0, 30.0 to -36.0)
+        val keep = GainPlanner.planContinuous(p, params, AccentHandling.KEEP)
+        assertEquals(6.0, at(keep, 31.0), 0.01)
+        assertEquals(12.0, at(keep, 10.0), 0.01)
     }
 
     @Test
@@ -77,13 +80,13 @@ class GainPlannerTest {
     @Test
     fun shortAccent_handlingDependsOnSetting() {
         // 弱音の中に 0.5 秒の強音（単発の和音）
-        val p = profile(30.0 to -36.0, 0.5 to -10.0, 30.0 to -36.0)
+        val p = profile(30.0 to -36.0, 0.5 to -20.0, 30.0 to -36.0)
         val keep = GainPlanner.planContinuous(p, params, AccentHandling.KEEP)
         val balanced = GainPlanner.planContinuous(p, params, AccentHandling.BALANCED)
         val preLower = GainPlanner.planContinuous(p, params, AccentHandling.PRE_LOWER)
         val accent = 30.2
-        // 「前もって下げる」は強音の時点で 0 dB 近くまで下げる
-        assertTrue("前もって下げる ${at(preLower, accent)}", at(preLower, accent) < 2.0)
+        // 「前もって下げる」は強音を目標に合わせる +2 dB 近くまで下げる
+        assertTrue("前もって下げる ${at(preLower, accent)}", at(preLower, accent) < 3.0)
         // 「残す」は短い強音の影響を受けない（中央値で測るため）
         assertEquals("残す", 12.0, at(keep, accent), 0.01)
         // 「折衷」はその間

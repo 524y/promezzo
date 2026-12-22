@@ -43,8 +43,8 @@ class GainGraph(
                 val end = minOf(to, blocks)
                 var e = 0.0
                 for (i in from until end) e += energies[i]
-                val lufs = AutoGainControl.energyToLufs(e / (end - from))
-                if (lufs >= AutoGainControl.GATE_LUFS) input[p] = lufs.toFloat()
+                val lufs = Loudness.energyToLufs(e / (end - from))
+                if (lufs >= Loudness.GATE_LUFS) input[p] = lufs.toFloat()
 
                 // 曲線がある範囲だけで、ゲインをかけた後のエネルギーとゲインの平均を求める
                 val curveEnd = minOf(to, curveBlocks)
@@ -59,8 +59,8 @@ class GainGraph(
                     }
                     val count = curveEnd - from
                     gain[p] = (g / count).toFloat()
-                    val outLufs = AutoGainControl.energyToLufs(out / count)
-                    if (AutoGainControl.energyToLufs(raw / count) >= AutoGainControl.GATE_LUFS) {
+                    val outLufs = Loudness.energyToLufs(out / count)
+                    if (Loudness.energyToLufs(raw / count) >= Loudness.GATE_LUFS) {
                         output[p] = outLufs.toFloat()
                     }
                 }

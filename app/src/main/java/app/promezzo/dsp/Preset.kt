@@ -1,18 +1,28 @@
 package app.promezzo.dsp
 
-/** 聴く場面に合わせた AGC の強さ。画面では処理の強さ 1〜4 として選ぶ（[ProcessingLevel]）。 */
-enum class Preset(val label: String, val params: AgcParams) {
+/** ゲインの計算に使う、プリセットごとの値。 */
+data class GainParams(
+    /** 持ち上げた後の目標ラウドネス（LUFS）。 */
+    val targetLufs: Double,
+    /** 持ち上げる量の上限（dB）。 */
+    val maxBoostDb: Double,
+    /** [GainMethod.RANGE] で、作品の弱い部分〜強い部分をそろえる幅（LU）。 */
+    val rangeLu: Double = 12.0,
+)
+
+/** 聴く場面に合わせた処理の強さ。画面では処理の強さ 1〜4 として選ぶ（[ProcessingLevel]）。 */
+enum class Preset(val label: String, val params: GainParams) {
     /** 1：静かな室内。弱音を少しだけ持ち上げる。 */
-    HOME("自宅", AgcParams(targetLufs = -23.0, maxBoostDb = 6.0, rangeLu = 20.0)),
+    HOME("自宅", GainParams(targetLufs = -23.0, maxBoostDb = 6.0, rangeLu = 20.0)),
 
     /** 2：カフェなど、話し声や BGM がある室内。自宅と歩行の中間の強さ。 */
-    MID("カフェ", AgcParams(targetLufs = -20.5, maxBoostDb = 9.0, rangeLu = 16.0)),
+    MID("カフェ", GainParams(targetLufs = -20.5, maxBoostDb = 9.0, rangeLu = 16.0)),
 
     /** 3：屋外を歩きながら。 */
-    WALK("歩行", AgcParams(targetLufs = -18.0, maxBoostDb = 12.0, rangeLu = 12.0)),
+    WALK("歩行", GainParams(targetLufs = -18.0, maxBoostDb = 12.0, rangeLu = 12.0)),
 
     /** 4：電車の中など騒音の大きい場所。弱音を大きく持ち上げる。 */
-    TRAIN("電車", AgcParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)),
+    TRAIN("電車", GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)),
 }
 
 /**

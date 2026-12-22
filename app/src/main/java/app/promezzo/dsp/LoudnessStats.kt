@@ -51,8 +51,8 @@ object LoudnessStats {
             sum += energies[i]
             if (i >= window) sum -= energies[i - window]
             if (i >= window - 1) {
-                val l = AutoGainControl.energyToLufs(sum / window)
-                if (l >= AutoGainControl.GATE_LUFS) values += l
+                val l = Loudness.energyToLufs(sum / window)
+                if (l >= Loudness.GATE_LUFS) values += l
             }
         }
         return values

@@ -54,9 +54,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.promezzo.CurveNotice
 import app.promezzo.LibraryState
 import app.promezzo.MainViewModel
 import app.promezzo.DspMeter
@@ -65,7 +67,6 @@ import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.GainMethod
 import app.promezzo.dsp.ProcessingLevel
-import app.promezzo.dsp.VolumeCeiling
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
@@ -82,6 +83,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val library by viewModel.library.collectAsStateWithLifecycle()
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
+    val curveNotice by viewModel.curveNotice.collectAsStateWithLifecycle()
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
@@ -149,6 +151,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
             if (nowPlaying.hasMedia) {
                 NowPlayingBar(
                     state = nowPlaying,
+                    notice = curveNotice,
                     onPlayPause = viewModel::togglePlayPause,
                     onNext = { viewModel.next() },
                     onPrevious = { viewModel.previous() },
@@ -161,7 +164,6 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onLevel = viewModel::setLevel,
                     onAccent = viewModel::setAccentHandling,
                     onMethod = viewModel::setGainMethod,
-                    onCeiling = viewModel::setVolumeCeiling,
                 )
             }
         },
@@ -368,6 +370,7 @@ private fun AlbumDetail(
 @Composable
 private fun NowPlayingBar(
     state: NowPlaying,
+    notice: CurveNotice?,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -380,7 +383,6 @@ private fun NowPlayingBar(
     onLevel: (Int) -> Unit,
     onAccent: (AccentHandling) -> Unit,
     onMethod: (GainMethod) -> Unit,
-    onCeiling: (VolumeCeiling) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
     var dragValue by remember { mutableStateOf<Float?>(null) }
@@ -409,8 +411,15 @@ private fun NowPlayingBar(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        state.subtitle?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // 解析を待っている間などは、作曲家と演奏者の代わりに知らせを表示する（パネルの高さを変えないため）
+                        (notice?.text ?: state.subtitle)?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (notice != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         // 演奏者の名前が長くても見えるよう、音源の種類は別の行にする
                         if (showDetails) {
@@ -452,7 +461,7 @@ private fun NowPlayingBar(
                 )
             }
             LevelSelector(dspSettings, showDetails, onToggleDetails, onLevel)
-            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onMethod, onCeiling)
+            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onMethod)
         }
     }
 }
@@ -508,7 +517,6 @@ private fun DspDetails(
     meter: DspMeter,
     onAccent: (AccentHandling) -> Unit,
     onMethod: (GainMethod) -> Unit,
-    onCeiling: (VolumeCeiling) -> Unit,
 ) {
     // 事前解析で、各時点のゲインをどう決めるか（聴き比べて決めるための設定）
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -552,26 +560,9 @@ private fun DspDetails(
             }
         }
     }
-    // 音量上限の保護：処理後の音が「目標 + N LU」を超えないよう下げる
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("音量上限", style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(12.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            VolumeCeiling.entries.forEachIndexed { index, ceiling ->
-                SegmentedButton(
-                    selected = settings.ceiling == ceiling,
-                    onClick = { onCeiling(ceiling) },
-                    shape = SegmentedButtonDefaults.itemShape(index, VolumeCeiling.entries.size),
-                    icon = {},
-                ) {
-                    Text(ceiling.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-    }
     // 行数が変わってパネルの高さが変わらないよう、ゲインの表示は常に 2 行（1 行ずつ省略する）にする
     val source = when {
-        !meter.usingCurve -> "リアルタイム"
+        !meter.usingCurve -> "ゲイン曲線なし"
         meter.curveStage != null -> "事前解析・作品の強弱は${meter.curveStage.label}"
         else -> "事前解析"
     }
@@ -579,17 +570,14 @@ private fun DspDetails(
     val reductionLine: String
     if (settings.enabled && !meter.active) {
         gainLine = "一時停止中"
-        reductionLine = "ゲイン・上限・リミッターは再生中に表示する"
+        reductionLine = "ゲインとリミッターは再生中に表示する"
     } else if (settings.enabled) {
         gainLine = "ゲイン ${formatDb(meter.gainDb)}（$source）"
-        reductionLine = listOfNotNull(
-            if (settings.ceiling != VolumeCeiling.OFF) "上限 ${formatDb(meter.ceilingGainDb)}" else null,
-            "リミッター ${formatDb(meter.limiterGainDb)}",
-        ).joinToString(" ・ ")
+        reductionLine = "リミッター ${formatDb(meter.limiterGainDb)}"
     } else {
         // 処理なしのときは、処理の値（止める前のゲインなど）を出さない
         gainLine = "処理なしで再生中"
-        reductionLine = "ゲイン・上限・リミッターはかけていない"
+        reductionLine = "ゲインとリミッターはかけていない"
     }
     Text(gainLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     Text(reductionLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

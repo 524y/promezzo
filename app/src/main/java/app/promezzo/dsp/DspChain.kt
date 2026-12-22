@@ -3,48 +3,33 @@ package app.promezzo.dsp
 import kotlin.math.log10
 
 /**
- * 再生中の音声に適用する処理の全体（AGC → 音量上限 → リミッター）と、処理あり/なしの切り替え。
+ * 再生中の音声に適用する処理の全体（ゲイン曲線 → リミッター）と、処理あり/なしの切り替え。
  *
  * 切り替えは処理の再構成をせず、処理した音と元の音を [CROSSFADE_SECONDS] かけてクロスフェードする。
- * 処理なしのときも AGC の測定とリミッターは動かし続けるので、処理ありに戻した瞬間から適切なゲインで鳴る。
+ * 処理なしのときもゲイン曲線とリミッターは動かし続けるので、処理ありに戻した瞬間から適切なゲインで鳴る。
  * 元の音はリミッターと同じだけ遅らせ、切り替えで時間がずれないようにする。
  *
- * ゲインは、事前解析のゲイン曲線（[curves]）がある曲ではその曲線を使い、ない曲ではリアルタイム AGC を使う。
- * 2 つの間は [CURVE_CROSSFADE_SECONDS] かけて切り替える（シーク直後は即座に切り替える）。
- * リアルタイム AGC は曲線を使う間も測定を続けるので、曲線がない曲に移っても適切なゲインから始められる。
+ * ゲインは事前解析のゲイン曲線（[curves]）を使う。曲線がまだない位置では、できるまで処理を保留する（[shouldHold]）。
+ * 解析できない曲と、待つ時間の上限を超えた曲は 0 dB（元の音量）で再生する。曲線と 0 dB の間は
+ * [CURVE_CROSSFADE_SECONDS] かけて切り替える（シーク直後は即座に切り替える）。
  *
- * 音量上限（[volumeCeiling]）は、ゲインをかけた後の音の 400 ms ラウドネスが「目標 + [VolumeCeiling.aboveTargetLu]」を
- * 超えないよう下げる。事前解析の曲はゲイン曲線の計算でも同じ上限を考えて前もって下げる。
- *
- * [preset]、[enabled]、[volumeCeiling]、[curves] は UI などのスレッドから変更され、次のバッファの処理から反映される。
- * [requestGainReset] も同様に、次のバッファの処理の前に AGC のゲインを 0 dB に戻す。
+ * [enabled]、[curves] は UI などのスレッドから変更され、次のバッファの処理から反映される。
  */
-class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatProcessor {
-
-    @Volatile
-    var preset: Preset = preset
+class DspChain(enabled: Boolean = true) : FloatProcessor {
 
     @Volatile
     var enabled: Boolean = enabled
-
-    @Volatile
-    var volumeCeiling: VolumeCeiling = VolumeCeiling.OFF
 
     /** 曲（mediaId）ごとのゲイン曲線。 */
     @Volatile
     var curves: Map<String, GainCurve> = emptyMap()
 
-    @Volatile
-    private var gainResetRequested = false
+    /** 曲線ができるのを待つかの判断 */
+    val hold = CurveHold()
 
-    private val agc = AutoGainControl(preset.params)
-    private val ceiling = LoudnessCeiling()
     private val limiter = LookaheadLimiter(ceilingDb = -1.0)
 
     private val curveGain = CurveGain()
-
-    /** リアルタイム AGC のゲイン（dB）。表示用。 */
-    val agcGainDb: Double get() = agc.gainDb
 
     /** 実際にかけているゲイン（dB）。表示用。 */
     @Volatile
@@ -65,9 +50,6 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     var usingCurve: Boolean = false
         private set
 
-    /** 音量上限で下げているゲイン（dB、0 以下）。表示用。 */
-    val ceilingGainDb: Double get() = ceiling.gainDb
-
     /** リミッターのゲイン（dB、0 以下）。表示用。 */
     val limiterGainDb: Double get() = limiter.gainDb
 
@@ -78,12 +60,11 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     private var mix = if (enabled) 1f else 0f
     private var mixStep = 0f
 
-    /** ゲイン曲線の割合（0 = リアルタイム AGC、1 = ゲイン曲線） */
+    /** ゲイン曲線の割合（0 = 0 dB、1 = ゲイン曲線） */
     private var curveMix = 0f
     private var curveMixStep = 0f
     private var snapCurveMix = true
     private var heldCurveGain = 1f
-    private var agcGains = FloatArray(0)
     private var curveGains = FloatArray(0)
 
     private var dry = FloatArray(0)
@@ -91,8 +72,6 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     private var dryDelayPos = 0
 
     override fun configure(sampleRate: Int, channelCount: Int) {
-        agc.configure(sampleRate, channelCount)
-        ceiling.configure(sampleRate, channelCount)
         limiter.configure(sampleRate, channelCount)
         if (sampleRate == this.sampleRate && channelCount == this.channelCount) return
         this.sampleRate = sampleRate
@@ -104,9 +83,16 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         dryDelayPos = 0
     }
 
-    /** AGC のゲインを 0 dB に戻すよう要求する（ユーザーが別の曲を選んだとき）。どのスレッドからでも呼べる。 */
-    fun requestGainReset() {
-        gainResetRequested = true
+    /** 曲（[mediaId]）の [positionUs] から再生を始めてよいか。処理なしなら曲線は不要なので待たない。 */
+    fun isReady(mediaId: String, positionUs: Long): Boolean =
+        !enabled || hold.isReady(mediaId, curves[mediaId], positionUs)
+
+    override fun shouldHold(mediaId: String, positionUs: Long): Boolean {
+        if (!enabled) {
+            hold.release()
+            return false
+        }
+        return hold.shouldHold(mediaId, curves[mediaId], positionUs)
     }
 
     override fun setPosition(mediaId: String, positionUs: Long) {
@@ -114,13 +100,6 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     }
 
     override fun process(samples: FloatArray, frameCount: Int) {
-        if (gainResetRequested) {
-            gainResetRequested = false
-            agc.resetGain()
-        }
-        val p = preset.params
-        agc.params = p
-        ceiling.ceilingLufs = volumeCeiling.ceilingLufs(p)
         val target = if (enabled) 1f else 0f
         val n = frameCount * channelCount
 
@@ -128,7 +107,6 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         if (dry.size < n) dry = FloatArray(n)
         System.arraycopy(samples, 0, dry, 0, n)
         applyGain(samples, frameCount)
-        ceiling.process(samples, frameCount)
         limiter.process(samples, frameCount)
         delayDry(n)
 
@@ -148,18 +126,14 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
         }
     }
 
-    /** リアルタイム AGC とゲイン曲線のゲインを、切り替え中は混ぜてかける。 */
+    /** ゲイン曲線のゲインをかける。曲線を使えないときは 0 dB にし、切り替え中は 2 つを混ぜる。 */
     private fun applyGain(samples: FloatArray, frameCount: Int) {
-        if (agcGains.size < frameCount) {
-            agcGains = FloatArray(frameCount)
-            curveGains = FloatArray(frameCount)
-        }
-        agc.computeGains(samples, frameCount, agcGains)
+        if (curveGains.size < frameCount) curveGains = FloatArray(frameCount)
         val hasCurve = curveGain.fill(curveGains, frameCount)
         if (hasCurve) {
             heldCurveGain = curveGains[frameCount - 1]
         } else {
-            // 曲線がない曲に移ったら、最後の曲線のゲインからリアルタイム AGC へ移る
+            // 曲線を使えない曲に移ったら、最後の曲線のゲインから 0 dB へ移る
             curveGains.fill(heldCurveGain, 0, frameCount)
         }
         val target = if (hasCurve) 1f else 0f
@@ -174,8 +148,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
             if (curveMix != target) {
                 curveMix = if (curveMix < target) minOf(target, curveMix + curveMixStep) else maxOf(target, curveMix - curveMixStep)
             }
-            val a = agcGains[f]
-            g = a + (curveGains[f] - a) * curveMix
+            g = 1f + (curveGains[f] - 1f) * curveMix
             for (c in 0 until ch) samples[i + c] *= g
             i += ch
         }
@@ -200,8 +173,7 @@ class DspChain(preset: Preset = Preset.WALK, enabled: Boolean = true) : FloatPro
     }
 
     override fun flush() {
-        agc.flush()
-        ceiling.flush()
+        hold.release()
         limiter.flush()
         dryDelay.fill(0f)
         dryDelayPos = 0

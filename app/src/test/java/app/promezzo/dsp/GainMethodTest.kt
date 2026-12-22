@@ -9,7 +9,7 @@ import kotlin.math.pow
 class GainMethodTest {
 
     /** 電車と同じ目標と最大ブースト、幅 8 LU */
-    private val params = AgcParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)
+    private val params = GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)
 
     private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()
 

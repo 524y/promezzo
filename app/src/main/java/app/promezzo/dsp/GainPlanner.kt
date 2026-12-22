@@ -14,7 +14,8 @@ package app.promezzo.dsp
  * 2. それぞれ、ラウドネスから [GainMethod] の方法で目標のゲインを求め（従来の [GainMethod.TARGET] は `目標 − ラウドネス`）、
  *    0 dB〜最大ブーストに制限する。ゲートより小さい音（曲間の無音など）は
  *    直前の値を保つ。長い窓のゲインから、短い窓のほうが小さい分を [AccentHandling.preLowerRatio] の割合だけ引く。
- *    音量上限（`ceilingLufs`）があれば、400 ms ラウドネスが上限を超える部分は、超えた分だけ下げる（0 dB 未満にもなる）。
+ *    さらに、持ち上げた後の 400 ms ラウドネスが `目標 + `[BOOST_CEILING_LU] を超えないよう、持ち上げる量を減らす
+ *    （短い強音の持ち上げすぎを防ぐ）。元の音がそれより大きければ 0 dB にし、元の音量より下げることはしない。
  * 3. 上げる速さを [RISE_DB_PER_SECOND] に制限する（前から順に処理）。
  * 4. 下げる速さを [FALL_DB_PER_SECOND] に制限する（後ろから順に処理）。強音の手前から少しずつ下がる。
  * 5. 1 秒の移動平均で角を丸める。
@@ -23,7 +24,7 @@ package app.promezzo.dsp
  * 解析済みになるまでは、一般的な値か、一定の間隔で解析した結果からの推定値を使う（[RangeStage]）。
  *
  * 解析が途中の曲は、そこで計算を区切る。4 の処理には先の音が必要なので、解析が済んだ部分のうち
- * 最後の [PARTIAL_MARGIN_BLOCKS] は使わない（その先はリアルタイム AGC を使う）。
+ * 最後の [PARTIAL_MARGIN_BLOCKS] は使わない（その先は解析が進むまで再生を待つ）。
  */
 object GainPlanner {
 
@@ -33,6 +34,9 @@ object GainPlanner {
     const val FALL_DB_PER_SECOND = 3.0
     const val SMOOTH_BLOCKS = 10
     const val PARTIAL_MARGIN_BLOCKS = 150
+
+    /** 持ち上げた後の 400 ms ラウドネスの上限（目標からの差、LU） */
+    const val BOOST_CEILING_LU = 10.0
 
     /**
      * @param tracks 曲ごとの解析結果。未解析の曲は null。
@@ -44,10 +48,9 @@ object GainPlanner {
      */
     fun plan(
         tracks: List<LoudnessProfile?>,
-        params: AgcParams,
+        params: GainParams,
         accent: AccentHandling,
         works: List<String?>? = null,
-        ceilingLufs: Double? = null,
         method: GainMethod = GainMethod.TARGET,
         unavailable: Set<Int> = emptySet(),
         samples: List<SampledLoudness?>? = null,
@@ -69,7 +72,7 @@ object GainPlanner {
             }
             val run = tracks.subList(start, end).map { it!! }
             val range = ranges?.get(start)
-            val gains = planContinuous(concat(run.map { it.energies }), params, accent, ceilingLufs, method, range?.first)
+            val gains = planContinuous(concat(run.map { it.energies }), params, accent, method, range?.first)
             var offset = 0
             for ((k, t) in run.withIndex()) {
                 val n = t.energies.size
@@ -127,9 +130,8 @@ object GainPlanner {
      */
     fun planContinuous(
         energy: FloatArray,
-        params: AgcParams,
+        params: GainParams,
         accent: AccentHandling,
-        ceilingLufs: Double? = null,
         method: GainMethod = GainMethod.TARGET,
         range: LoudnessRange? = null,
     ): FloatArray {
@@ -147,10 +149,9 @@ object GainPlanner {
         val slow = desiredGain(slidingMedian(momentary, SLOW_WINDOW_BLOCKS), toGain, maxBoost)
 
         val g = DoubleArray(n) { slow[it] - accent.preLowerRatio * maxOf(0.0, slow[it] - fast[it]) }
-        if (ceilingLufs != null) {
-            for (i in 0 until n) {
-                if (momentary[i] >= AutoGainControl.GATE_LUFS) g[i] = minOf(g[i], ceilingLufs - momentary[i])
-            }
+        val ceilingLufs = params.targetLufs + BOOST_CEILING_LU
+        for (i in 0 until n) {
+            if (momentary[i] >= Loudness.GATE_LUFS) g[i] = minOf(g[i], maxOf(0.0, ceilingLufs - momentary[i]))
         }
 
         val rise = RISE_DB_PER_SECOND * LoudnessAnalyzer.BLOCK_SECONDS
@@ -170,7 +171,7 @@ object GainPlanner {
         return DoubleArray(n) { i ->
             val from = maxOf(0, i - half)
             val to = minOf(n, i - half + FAST_WINDOW_BLOCKS)
-            AutoGainControl.energyToLufs((prefix[to] - prefix[from]) / (to - from))
+            Loudness.energyToLufs((prefix[to] - prefix[from]) / (to - from))
         }
     }
 
@@ -193,7 +194,7 @@ object GainPlanner {
     private fun desiredGain(loudness: DoubleArray, toGain: (Double) -> Double, maxBoost: Double): DoubleArray {
         val n = loudness.size
         val out = DoubleArray(n) { i ->
-            if (loudness[i] >= AutoGainControl.GATE_LUFS) toGain(loudness[i]).coerceIn(0.0, maxBoost) else Double.NaN
+            if (loudness[i] >= Loudness.GATE_LUFS) toGain(loudness[i]).coerceIn(0.0, maxBoost) else Double.NaN
         }
         // ゲートより小さい部分は直前の値を保つ（先頭は最初の有効な値、すべて無音なら 0 dB）
         val first = out.firstOrNull { !it.isNaN() } ?: 0.0

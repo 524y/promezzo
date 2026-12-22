@@ -25,7 +25,7 @@ import kotlinx.coroutines.withContext
 /**
  * 再生キュー（アルバム）の曲を事前解析し、ゲイン曲線を計算して [chain] に渡す。
  *
- * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（終わるまではリアルタイム AGC）。
+ * - キューが変わったら、再生中の曲から順に未解析の曲を解析する（曲線ができるまで再生を待つ。[app.promezzo.dsp.CurveHold]）。
  *   再生中の曲と同じ作品の曲は、前の楽章も含めて別の作品より先に解析する。
  *   「次の曲」「前の曲」などで曲を移ったときも、移った先の曲から順に解析し直す。
  *   新しい順番で最初に解析する曲がすでに解析中なら、中断せずに続ける（[AnalysisQueue]）。
@@ -45,6 +45,8 @@ class CurveCoordinator(
 
     /** 現在のキューの曲（解析できない曲は null） */
     private var targets: List<AnalysisTarget?> = emptyList()
+    /** 現在のキューの曲の mediaId */
+    private var mediaIds: List<String> = emptyList()
     /** 現在のキューの曲の作品の ID（ゲイン曲線を作品の境目で区切る） */
     private var works: List<String?> = emptyList()
     /** これから解析する曲（解析中の曲を含まない） */
@@ -95,9 +97,6 @@ class CurveCoordinator(
         refresh()
     }
 
-    /** 曲（[mediaId]）のゲイン曲線が、解析が途中のものも含めて用意できているか。 */
-    fun hasCurve(mediaId: String): Boolean = chain.curves.containsKey(mediaId)
-
     /** 曲を解析できるか（ファイルの情報がそろっている）。キューが変わる前でも判断できるよう、MediaItem で調べる。 */
     fun canAnalyze(item: MediaItem): Boolean =
         item.localConfiguration?.uri != null && item.mediaMetadata.extras?.getString(EXTRA_CACHE_KEY) != null
@@ -117,6 +116,7 @@ class CurveCoordinator(
             val key = item.mediaMetadata.extras?.getString(EXTRA_CACHE_KEY)
             if (uri != null && key != null) AnalysisTarget(item.mediaId, uri, key) else null
         }
+        mediaIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         works = (0 until player.mediaItemCount).map { i ->
             player.getMediaItemAt(i).mediaMetadata.extras?.getString(EXTRA_WORK_ID)
         }
@@ -225,8 +225,9 @@ class CurveCoordinator(
     private suspend fun replan() {
         val current = targets
         val currentWorks = works
+        val currentIds = mediaIds
         val settings = DspController.settings.value
-        val curves = withContext(Dispatchers.Default) {
+        val (curves, unavailableIds) = withContext(Dispatchers.Default) {
             val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
             val unavailable = current.indices.filterTo(HashSet()) { i ->
                 current[i]?.let { AnalysisRepository.hasFailed(it) } ?: true
@@ -236,18 +237,21 @@ class CurveCoordinator(
                 settings.preset.params,
                 settings.accent,
                 currentWorks,
-                settings.ceiling.ceilingLufs(settings.preset.params),
                 settings.method,
                 unavailable,
                 current.map { target -> target?.let { AnalysisRepository.sampled(it) } },
             )
-            buildMap<String, GainCurve> {
+            val curves = buildMap<String, GainCurve> {
                 for ((i, curve) in planned.withIndex()) {
                     val id = current[i]?.mediaId ?: continue
                     if (curve != null) put(id, curve)
                 }
             }
+            // 解析に失敗しても、途中までの曲線は使わない（途中で終わり、その先の曲線ができないため）
+            val ids = unavailable.mapTo(HashSet()) { currentIds[it] }
+            (curves - ids) to ids
         }
+        chain.hold.unavailable = unavailableIds
         chain.curves = curves
     }
 

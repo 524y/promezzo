@@ -18,6 +18,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import app.promezzo.dsp.CurveHold
 import app.promezzo.dsp.DspChain
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,27 +28,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.IdentityHashMap
 
 /**
- * ユーザーが別の曲を選んだとき（曲の選択・スキップ・前の曲）に、AGC のゲインをリセットする Player。
+ * 再生を始めるとき（play）と、再生中にユーザーが曲を切り替えたとき・シークしたときに、その位置のゲイン曲線が
+ * まだなければ（解析中なら）、音を出さずに待ってから再生する Player（判断は [PlayGate] と [DspChain.isReady]）。
  *
- * 自動で次の曲に移るとき（楽章が続く場合）はリセットせず、ゲインを引き継ぐ。
- * 曲が切り替わったことを知らせるイベントは、新しい曲の音の処理が始まった後に届くことがある。
- * そのため、イベントではなく操作を受け取った時点でリセットを要求する。
- *
- * また、再生を始めるとき（play）と、再生中にユーザーが曲を切り替えたときに、その曲のゲイン曲線がまだなければ
- * （解析中なら）、音を出さずに最大 [PLAY_WAIT_MS] だけ待ってから再生する（判断は [PlayGate]）。
- * 曲の初めの部分の解析は短時間で終わるので、初めからゲイン曲線で再生できる。
- * 上限時間を過ぎたらリアルタイム AGC で再生する。自動で次の曲に進むときは待たない（ギャップレス再生を保つ）。
+ * 曲の初めの部分の解析は短時間で終わる。解析が済んでいない先の位置へシークしたときは、解析がそこまで進むのを待つ。
+ * 待つ時間が [CurveHold.LIMIT_MS] を超えたら、0 dB（元の音量）で再生する。
+ * 自動で次の曲に進むときは、ここでは待たない（ギャップレス再生を保つ。曲線がなければ [ProcessingAudioSink] が待つ）。
  *
  * 待っている間は Player を止めているが、コントローラー（画面、通知、ロック画面）には playWhenReady を true と伝える
  * （[getPlayWhenReady] と、listener に届ける onPlayWhenReadyChanged）。ボタンが「一時停止」の表示になり、押すと
  * [pause] が呼ばれて待つのをやめる。MediaSession は onPlayWhenReadyChanged の引数の値を取り込むので、
  * getter だけでなくイベントも合わせる（[PlayWhenReadyFilter]）。
  */
-class GainResettingPlayer(
+class CurveWaitingPlayer(
     player: Player,
     private val chain: DspChain,
     private val scope: CoroutineScope,
+    private val waitLock: WaitLock,
 ) : ForwardingPlayer(player) {
+
+    /**
+     * 待っている間、端末がスリープして解析が止まらないようにする。
+     * Player の wake lock は、待つために Player を止めている間は解放されるため、別に用意する。
+     */
+    interface WaitLock {
+        fun acquire(timeoutMs: Long)
+        fun release()
+    }
 
     /** ゲイン曲線の準備ができているかを調べる。CurveCoordinator を作った後に設定する。 */
     var curveCoordinator: CurveCoordinator? = null
@@ -92,21 +99,21 @@ class GainResettingPlayer(
     ) : Player.Listener {
 
         fun sync(fromEvent: Boolean, reason: Int = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
-            val value = this@GainResettingPlayer.playWhenReady
+            val value = this@CurveWaitingPlayer.playWhenReady
             if (value == reported) return
             reported = value
             delegate.onPlayWhenReadyChanged(value, reason)
             // Player のイベントでないときは onEvents も届ける（Player のイベントなら、Player が onEvents を届ける）
             if (!fromEvent) {
                 val events = FlagSet.Builder().add(Player.EVENT_PLAY_WHEN_READY_CHANGED).build()
-                delegate.onEvents(this@GainResettingPlayer, Player.Events(events))
+                delegate.onEvents(this@CurveWaitingPlayer, Player.Events(events))
             }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sync(fromEvent = true, reason)
 
         override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) =
-            delegate.onPlayerStateChanged(this@GainResettingPlayer.playWhenReady, playbackState)
+            delegate.onPlayerStateChanged(this@CurveWaitingPlayer.playWhenReady, playbackState)
 
         override fun onEvents(player: Player, events: Player.Events) = delegate.onEvents(player, events)
         override fun onTimelineChanged(timeline: Timeline, reason: Int) = delegate.onTimelineChanged(timeline, reason)
@@ -161,23 +168,23 @@ class GainResettingPlayer(
         override fun onMetadata(metadata: Metadata) = delegate.onMetadata(metadata)
     }
 
-    /** 現在の曲のゲイン曲線があるか。解析できない曲（待っても曲線ができない）も true。 */
+    /** 現在の位置のゲイン曲線があるか。待つ必要がない場合（解析できない曲など）も true。 */
     private fun curveReady(): Boolean {
         val coordinator = curveCoordinator ?: return true
         val item = currentMediaItem ?: return true
-        return coordinator.hasCurve(item.mediaId) || !coordinator.canAnalyze(item)
+        return chain.isReady(item.mediaId, currentPosition * 1000) || !coordinator.canAnalyze(item)
     }
 
     /**
-     * ユーザーによる曲の切り替え。ゲインのリセットを要求し、切り替えた先の曲で再生を待つかを判断する。
+     * ユーザーによる曲の切り替えとシーク。移った先の位置で再生を待つかを判断する。
      *
      * 待つ場合は切り替えた直後に再生を止める。Player への操作は再生スレッドに順に届き、
-     * 新しい曲の音の処理は切り替えの後に予約されるので、新しい曲の音が出る前に止まる。
+     * 移った先の音の処理は切り替えの後に予約されるので、その音が出る前に止まる。
      */
     private inline fun manualSwitch(switch: () -> Unit) {
         val wantsToPlay = gate.wantsToPlay(playerPlayWhenReady())
-        waitJob?.cancel()
-        chain.requestGainReset()
+        cancelWait()
+        chain.hold.retry()
         switch()
         perform(gate.afterManualSwitch(wantsToPlay, playerPlayWhenReady(), curveReady()))
     }
@@ -196,41 +203,48 @@ class GainResettingPlayer(
     }
 
     private fun startWait() {
-        waitJob?.cancel()
-        val coordinator = curveCoordinator
-        val id = currentMediaItem?.mediaId
+        cancelWait()
+        waitLock.acquire(CurveHold.LIMIT_MS + WAIT_LOCK_MARGIN_MS)
         waitJob = scope.launch {
-            if (coordinator != null && id != null) {
-                withTimeoutOrNull(PLAY_WAIT_MS) {
-                    while (!coordinator.hasCurve(id)) delay(POLL_MS)
-                }
+            val ready = withTimeoutOrNull(CurveHold.LIMIT_MS) {
+                while (!curveReady()) delay(POLL_MS)
+                true
             }
+            if (ready == null) currentMediaItem?.let { chain.hold.giveUp(it.mediaId) }
             perform(gate.onWaitEnded())
+            // Player が再生を始めて自分の wake lock を取得した後で解放する
+            waitLock.release()
         }
     }
 
-    override fun play() {
+    private fun cancelWait() {
         waitJob?.cancel()
+        waitJob = null
+        waitLock.release()
+    }
+
+    override fun play() {
+        cancelWait()
         perform(gate.onPlay(curveReady()))
     }
 
     override fun pause() {
-        waitJob?.cancel()
+        cancelWait()
         gate.onPause()
         super.pause()
         syncPlayWhenReady()
     }
 
     override fun stop() {
-        waitJob?.cancel()
+        cancelWait()
         gate.onPause()
         super.stop()
         syncPlayWhenReady()
     }
 
     private companion object {
-        const val PLAY_WAIT_MS = 2000L
         const val POLL_MS = 50L
+        const val WAIT_LOCK_MARGIN_MS = 1000L
     }
 
     override fun setMediaItems(mediaItems: MutableList<MediaItem>) {
@@ -265,7 +279,6 @@ class GainResettingPlayer(
         manualSwitch { super.seekToNextMediaItem() }
     }
 
-    /** 再生位置によっては同じ曲の先頭に戻るが、その場合も聴き直しとしてリセットする。 */
     override fun seekToPrevious() {
         manualSwitch { super.seekToPrevious() }
     }
@@ -274,19 +287,27 @@ class GainResettingPlayer(
         manualSwitch { super.seekToPreviousMediaItem() }
     }
 
+    override fun seekTo(positionMs: Long) {
+        manualSwitch { super.seekTo(positionMs) }
+    }
+
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-        if (mediaItemIndex != currentMediaItemIndex) {
-            manualSwitch { super.seekTo(mediaItemIndex, positionMs) }
-        } else {
-            super.seekTo(mediaItemIndex, positionMs)
-        }
+        manualSwitch { super.seekTo(mediaItemIndex, positionMs) }
+    }
+
+    override fun seekToDefaultPosition() {
+        manualSwitch { super.seekToDefaultPosition() }
     }
 
     override fun seekToDefaultPosition(mediaItemIndex: Int) {
-        if (mediaItemIndex != currentMediaItemIndex) {
-            manualSwitch { super.seekToDefaultPosition(mediaItemIndex) }
-        } else {
-            super.seekToDefaultPosition(mediaItemIndex)
-        }
+        manualSwitch { super.seekToDefaultPosition(mediaItemIndex) }
+    }
+
+    override fun seekBack() {
+        manualSwitch { super.seekBack() }
+    }
+
+    override fun seekForward() {
+        manualSwitch { super.seekForward() }
     }
 }

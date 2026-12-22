@@ -63,9 +63,13 @@ class ProcessingAudioSink(
         if (format == null || (pendingOutput == null && !buffer.hasRemaining())) {
             return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
+        // ゲイン曲線がまだない位置のバッファは、できるまで受け取らない。呼び出し元が同じ buffer で再度呼ぶ。
+        // その間、書き込み済みの音は最後まで鳴り、Player の再生位置はそこで止まる
+        val position = if (pendingOutput == null) tracker.resolve(presentationTimeUs) else null
+        if (position != null && processor.shouldHold(position.mediaId, position.positionUs)) return false
         // sink がバッファを一度に受け取りきれないと、呼び出し元は同じ buffer で再度呼ぶ。
         // 処理は最初の 1 回だけ行い、以降は処理済みの出力を渡し続ける。
-        val output = pendingOutput ?: process(buffer, format, presentationTimeUs).also {
+        val output = pendingOutput ?: process(buffer, format, position).also {
             buffer.position(buffer.limit())
             pendingOutput = it
         }
@@ -74,8 +78,8 @@ class ProcessingAudioSink(
         return consumed
     }
 
-    private fun process(buffer: ByteBuffer, format: SampleFormat, presentationTimeUs: Long): ByteBuffer {
-        tracker.resolve(presentationTimeUs)?.let { processor.setPosition(it.mediaId, it.positionUs) }
+    private fun process(buffer: ByteBuffer, format: SampleFormat, position: StreamTracker.Position?): ByteBuffer {
+        position?.let { processor.setPosition(it.mediaId, it.positionUs) }
         val sampleCount = buffer.remaining() / format.bytesPerSample
         if (samples.size < sampleCount) samples = FloatArray(sampleCount)
         PcmDecoder.decode(buffer, format, inputOrder, samples)
