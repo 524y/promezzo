@@ -38,6 +38,15 @@ class GainGraphTest {
     }
 
     @Test
+    fun suddenLoud_isPlacedOnTheWholeTrack() {
+        // 40 秒の曲の、最初の 20 秒だけ解析済み。10 秒の位置に急な強音がある
+        val energies = FloatArray(200) { if (it < 100) energy(-36.0) else energy(-14.0) }
+        val g = GainGraph.build(energies, null, durationSeconds = 40.0, points = 4)
+        assertEquals(1, g.suddenLoud.size)
+        assertEquals(0.25f, g.suddenLoud[0], 0.001f)
+    }
+
+    @Test
     fun silence_isNotPlotted() {
         val energies = FloatArray(100) { 0f }
         val g = GainGraph.build(energies, FloatArray(100), durationSeconds = 10.0, points = 5)

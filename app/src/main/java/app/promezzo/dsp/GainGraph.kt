@@ -9,6 +9,7 @@ import kotlin.math.pow
  * @property outputLufs ゲイン曲線をかけた後の音量（LUFS）。曲線がない区間は NaN
  * @property gainDb ゲイン曲線の値（区間の平均、dB）。曲線がない区間は NaN
  * @property analyzedFraction 解析が済んだ部分の割合（0〜1）。解析が途中の曲で、グラフのどこまでが解析済みかを示す
+ * @property suddenLoud 急な強音の位置（曲全体に対する割合、0〜1）。解析が済んだ部分だけ（[SuddenLoudness]）
  */
 class GainGraph(
     val points: Int,
@@ -16,6 +17,7 @@ class GainGraph(
     val outputLufs: FloatArray,
     val gainDb: FloatArray,
     val analyzedFraction: Float,
+    val suddenLoud: FloatArray,
 ) {
     companion object {
         /**
@@ -65,7 +67,8 @@ class GainGraph(
                     }
                 }
             }
-            return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks)
+            val sudden = SuddenLoudness.find(energies).map { it.toFloat() / totalBlocks }.toFloatArray()
+            return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks, sudden)
         }
     }
 }
