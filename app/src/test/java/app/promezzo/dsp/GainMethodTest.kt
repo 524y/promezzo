@@ -58,6 +58,30 @@ class GainMethodTest {
     }
 
     @Test
+    fun range_keepsStrongPartsAboveTheTarget() {
+        // 強い部分（-10）が目標（-16）より大きい作品：-10 は下げず、弱い部分を -10 − 8 = -18 まで上げる
+        val loud = profile(120.0 to -30.0, 120.0 to -10.0)
+        val g = GainPlanner.planContinuous(loud, params, AccentHandling.KEEP, method = GainMethod.RANGE)
+        assertEquals(12.0, at(g, 60.0), 0.05)
+        assertEquals(0.0, at(g, 180.0), 0.05)
+    }
+
+    @Test
+    fun range_outputFitsTheWidthForEveryPreset() {
+        for (preset in Preset.entries) {
+            val p = preset.params
+            // 強い部分が目標より小さい作品、同じ作品、大きい作品
+            for (strong in listOf(p.targetLufs - 3, p.targetLufs, p.targetLufs + 6)) {
+                val range = LoudnessRange(strong - p.rangeLu - 2, strong)
+                val weakGain = GainMethod.RANGE.gainDb(range.weakLufs, p, range)
+                val strongGain = GainMethod.RANGE.gainDb(strong, p, range)
+                assertTrue("$preset $strong", weakGain in 0.0..p.maxBoostDb && strongGain >= -1e-9)
+                assertEquals("$preset $strong", p.rangeLu, strong + strongGain - range.weakLufs - weakGain, 1e-6)
+            }
+        }
+    }
+
+    @Test
     fun range_doesNotCompressNarrowWorks() {
         val narrow = profile(120.0 to -26.0, 120.0 to -20.0)
         val g = GainPlanner.planContinuous(narrow, params, AccentHandling.KEEP, method = GainMethod.RANGE)

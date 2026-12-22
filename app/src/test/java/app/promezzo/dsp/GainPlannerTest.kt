@@ -170,5 +170,12 @@ class GainPlannerTest {
         assertEquals(-36.0, r.first, 0.01)
         assertEquals(-14.0, r.second, 0.01)
         assertNull(LoudnessStats.range(profile(10.0 to -90.0)))
+        // 弱い部分は 5% 点、強い部分は 95% 点（どちらも、曲の 5% より短い部分には影響されない）
+        val (weak, strong) = LoudnessStats.range(profile(7.0 to -40.0, 86.0 to -30.0, 7.0 to -20.0))!!
+        assertEquals(-40.0, weak, 0.01)
+        assertEquals(-20.0, strong, 0.01)
+        val (weak2, strong2) = LoudnessStats.range(profile(3.0 to -40.0, 94.0 to -30.0, 3.0 to -20.0))!!
+        assertEquals(-30.0, weak2, 0.01)
+        assertEquals(-30.0, strong2, 0.01)
     }
 }

@@ -4,7 +4,7 @@ package app.promezzo.dsp
 object LoudnessStats {
 
     /**
-     * 400 ms ラウドネスの 10% 点と 95% 点（LUFS）。曲の弱い部分と強い部分のおおよその音量を表す。
+     * 400 ms ラウドネスの 5% 点と 95% 点（LUFS）。曲の弱い部分と強い部分のおおよその音量を表す。
      * ゲートより小さいブロック（無音）は除く。有効なブロックがなければ null。
      */
     fun range(energies: FloatArray): Pair<Double, Double>? {
@@ -58,6 +58,6 @@ object LoudnessStats {
         return values
     }
 
-    private const val WEAK = 0.10
+    private const val WEAK = 0.05
     private const val STRONG = 0.95
 }

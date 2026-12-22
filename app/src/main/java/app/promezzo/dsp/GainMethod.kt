@@ -3,7 +3,7 @@ package app.promezzo.dsp
 /**
  * 事前解析で、各時点の音量から目標のゲインを決める方法。再生バーで切り替えて聴き比べる。
  *
- * [TARGET] 以外は作品全体の弱い部分（400 ms ラウドネスの 10% 点）と強い部分（95% 点、[LoudnessRange]）を使う。
+ * [TARGET] 以外は作品全体の弱い部分（400 ms ラウドネスの 5% 点）と強い部分（95% 点、[LoudnessRange]）を使う。
  * どの方法も、求めたゲインを 0 dB〜最大ブーストに制限し、その後の処理（急な強音、持ち上げた後の音量の上限、上げ下げの速さ）は共通。
  */
 enum class GainMethod(val label: String) {
@@ -16,7 +16,10 @@ enum class GainMethod(val label: String) {
     /** 強い部分を目標に合わせ、強い部分との差を 1/[RATIO_VALUE] にする。 */
     RATIO("比率"),
 
-    /** 弱い部分〜強い部分を「目標 − 幅〜目標」に変換する（幅はプリセットの [GainParams.rangeLu]）。もとの幅が狭ければ圧縮しない。 */
+    /**
+     * 弱い部分〜強い部分を「上端 − 幅〜上端」に変換する（幅はプリセットの [GainParams.rangeLu]）。もとの幅が狭ければ圧縮しない。
+     * 上端は目標と強い部分の大きいほう。強い部分が目標より大きい作品では、強い部分を下げずに弱い部分を近づける。
+     */
     RANGE("幅"),
 
     /** 強い部分から [BELOW_THRESHOLD_LU] より大きい音は強弱を変えず、それより小さい音だけを 1/[BELOW_RATIO] に圧縮する。 */
@@ -49,10 +52,11 @@ enum class GainMethod(val label: String) {
             RANGE -> {
                 val span = strong - range.weakLufs
                 val width = params.rangeLu
+                val top = maxOf(target, strong)
                 if (span <= width) {
-                    target - strong
+                    top - strong
                 } else {
-                    target - width * (strong - loudness) / span - loudness
+                    top - width * (strong - loudness) / span - loudness
                 }
             }
             BELOW -> {
@@ -73,7 +77,7 @@ enum class GainMethod(val label: String) {
     }
 }
 
-/** 作品全体の弱い部分（400 ms ラウドネスの 10% 点）と強い部分（95% 点）のラウドネス（LUFS）。 */
+/** 作品全体の弱い部分（400 ms ラウドネスの 5% 点）と強い部分（95% 点）のラウドネス（LUFS）。 */
 data class LoudnessRange(val weakLufs: Double, val strongLufs: Double) {
     companion object {
         /** 作品をまだ解析していないときに使う、クラシックの一般的な値 */

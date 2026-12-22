@@ -54,9 +54,9 @@ class LoudnessSamplingTest {
 
     @Test
     fun estimate_weightsSampledTracksByDuration() {
-        // 解析済みの 1 分の弱音と、間隔をあけて解析した 19 分の強音。長さどおりなら弱音は 5% なので、10% 点も強音になる
+        // 解析済みの 1 分の弱音と、間隔をあけて解析した 29 分の強音。長さどおりなら弱音は約 3% なので、5% 点も強音になる
         val quiet = FloatArray(600) { energy(-40.0) }
-        val loud = sample(FloatArray(11400) { energy(-20.0) }, 1)
+        val loud = sample(FloatArray(17400) { energy(-20.0) }, 1)
         val range = LoudnessStats.estimateRange(listOf(quiet), listOf(loud))!!
         assertEquals(-20.0, range.weakLufs, 0.01)
         assertEquals(-20.0, range.strongLufs, 0.01)
