@@ -65,7 +65,6 @@ import app.promezzo.DspMeter
 import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
-import app.promezzo.dsp.GainMethod
 import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
@@ -163,7 +162,6 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onToggleDetails = viewModel::toggleDetails,
                     onLevel = viewModel::setLevel,
                     onAccent = viewModel::setAccentHandling,
-                    onMethod = viewModel::setGainMethod,
                 )
             }
         },
@@ -382,7 +380,6 @@ private fun NowPlayingBar(
     onToggleDetails: () -> Unit,
     onLevel: (Int) -> Unit,
     onAccent: (AccentHandling) -> Unit,
-    onMethod: (GainMethod) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
     var dragValue by remember { mutableStateOf<Float?>(null) }
@@ -461,7 +458,7 @@ private fun NowPlayingBar(
                 )
             }
             LevelSelector(dspSettings, showDetails, onToggleDetails, onLevel)
-            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent, onMethod)
+            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent)
         }
     }
 }
@@ -502,7 +499,7 @@ private fun LevelSelector(
         if (preset == null) {
             "0 オフ ・ 処理なしで再生"
         } else {
-            "${settings.level} ${preset.label} ・ 目標 ${formatLufs(preset.params.targetLufs)} ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
+            "${settings.level} ${preset.label} ・ 目標 ${formatLufs(preset.params.targetLufs)} ・ 幅 ${preset.params.rangeLu.toInt()} LU ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
         },
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -516,33 +513,7 @@ private fun DspDetails(
     settings: DspSettings,
     meter: DspMeter,
     onAccent: (AccentHandling) -> Unit,
-    onMethod: (GainMethod) -> Unit,
 ) {
-    // 事前解析で、各時点のゲインをどう決めるか（聴き比べて決めるための設定）
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("決め方", style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(12.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            GainMethod.entries.forEachIndexed { index, method ->
-                SegmentedButton(
-                    selected = settings.method == method,
-                    onClick = { onMethod(method) },
-                    shape = SegmentedButtonDefaults.itemShape(index, GainMethod.entries.size),
-                    icon = {},
-                ) {
-                    Text(method.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-    }
-    Text(
-        settings.method.description(settings.preset.params),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 2.dp),
-    )
     // 事前解析で、短い強音をどう扱うか（聴き比べて決めるための設定）
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("急な強音", style = MaterialTheme.typography.labelLarge)

@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  * - 再生中の曲の頭の部分の解析が済んだら、次の曲の頭の部分だけを並行して解析する
  *   （長い曲の再生中でも、次の曲の初めからゲイン曲線を使えるように）。
  * - その後、再生中の作品の全曲を一定の間隔で短く解析し、作品全体の強弱を推定する（通しの解析と並行して行う）。
- * - 1 曲の解析が終わるたび、プリセット、短い強音の扱い、ゲインの決め方が変わるたびに、キュー全体のゲイン曲線を計算し直す。
+ * - 1 曲の解析が終わるたび、プリセット、短い強音の扱いが変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *   曲線は作品ごとに区切って計算する（作品の ID は MediaItem の extras の [EXTRA_WORK_ID]）。
  *
  * Player と解析の順番の状態はメインスレッド（[scope]）からだけ触る。解析と計算はバックグラウンドで行う。
@@ -237,7 +237,6 @@ class CurveCoordinator(
                 settings.preset.params,
                 settings.accent,
                 currentWorks,
-                settings.method,
                 unavailable,
                 current.map { target -> target?.let { AnalysisRepository.sampled(it) } },
             )

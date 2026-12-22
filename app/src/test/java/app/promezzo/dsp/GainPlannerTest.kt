@@ -11,7 +11,8 @@ import kotlin.math.pow
 
 class GainPlannerTest {
 
-    private val params = GainParams(targetLufs = -18.0, maxBoostDb = 12.0)
+    /** 弱音（-36 LUFS）のゲインが最大ブーストに達するよう、幅を狭くする */
+    private val params = GainParams(targetLufs = -18.0, maxBoostDb = 12.0, rangeLu = 4.0)
 
     /** ラウドネスが [lufs] のブロックのエネルギー */
     private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()
@@ -70,8 +71,8 @@ class GainPlannerTest {
         // 弱音 40 秒 → 強音 20 秒
         val curve = GainPlanner.planContinuous(profile(40.0 to -36.0, 20.0 to -14.0), params, AccentHandling.KEEP)
         assertEquals(12.0, at(curve, 20.0), 0.01)
-        // 強音が始まる時点（40 秒）で、すでにほぼ 0 dB まで下がっている
-        assertTrue("強音の開始時 ${at(curve, 40.0)}", at(curve, 40.0) < 1.0)
+        // 強音が始まる時点（40 秒）で、すでにほぼ 0 dB まで下がっている（測定窓に弱音が混ざるので、0 dB にはならない）
+        assertTrue("強音の開始時 ${at(curve, 40.0)}", at(curve, 40.0) < 1.5)
         // 下げ始めるのは数秒前から（3 dB/秒で 12 dB → 約 4 秒前 + 測定窓の半分）
         assertTrue("7 秒前 ${at(curve, 33.0)}", at(curve, 33.0) > 11.0)
         assertTrue("2 秒前 ${at(curve, 38.0)}", at(curve, 38.0) < 9.0)
@@ -81,9 +82,11 @@ class GainPlannerTest {
     fun shortAccent_handlingDependsOnSetting() {
         // 弱音の中に 0.5 秒の強音（単発の和音）
         val p = profile(30.0 to -36.0, 0.5 to -20.0, 30.0 to -36.0)
-        val keep = GainPlanner.planContinuous(p, params, AccentHandling.KEEP)
-        val balanced = GainPlanner.planContinuous(p, params, AccentHandling.BALANCED)
-        val preLower = GainPlanner.planContinuous(p, params, AccentHandling.PRE_LOWER)
+        // 作品のほかの部分に、長く続く強音（-20 LUFS）がある場合
+        val range = LoudnessRange(weakLufs = -36.0, strongLufs = -20.0)
+        val keep = GainPlanner.planContinuous(p, params, AccentHandling.KEEP, range)
+        val balanced = GainPlanner.planContinuous(p, params, AccentHandling.BALANCED, range)
+        val preLower = GainPlanner.planContinuous(p, params, AccentHandling.PRE_LOWER, range)
         val accent = 30.2
         // 「前もって下げる」は強音を目標に合わせる +2 dB 近くまで下げる
         assertTrue("前もって下げる ${at(preLower, accent)}", at(preLower, accent) < 3.0)

@@ -6,7 +6,7 @@ data class GainParams(
     val targetLufs: Double,
     /** 持ち上げる量の上限（dB）。 */
     val maxBoostDb: Double,
-    /** [GainMethod.RANGE] で、作品の弱い部分〜強い部分をそろえる幅（LU）。 */
+    /** 作品の弱い部分〜強い部分をそろえる幅（LU）。[LoudnessRange.gainDb] で使う。 */
     val rangeLu: Double = 12.0,
 )
 

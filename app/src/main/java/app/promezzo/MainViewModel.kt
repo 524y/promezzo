@@ -29,7 +29,6 @@ import app.promezzo.dsp.LoudnessStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.dsp.AccentHandling
-import app.promezzo.dsp.GainMethod
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
@@ -361,9 +360,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccentHandling(accent: AccentHandling) =
         DspController.update(getApplication(), dspSettings.value.copy(accent = accent))
-
-    fun setGainMethod(method: GainMethod) =
-        DspController.update(getApplication(), dspSettings.value.copy(method = method))
 
 
     private fun publish(player: Player) {

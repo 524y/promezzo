@@ -11,6 +11,6 @@ class LoudnessProfile(val energies: FloatArray, val complete: Boolean)
  * 1 曲のゲイン曲線（100 ms ごとの dB）。
  *
  * [complete] が false の曲線は解析が済んだ部分までしかなく、その先は解析が進むまで再生を待つ（[CurveHold]）。
- * [stage] は、計算に使った作品全体の弱い部分と強い部分がどの段階の値か。それを使わない方法（[GainMethod.TARGET]）では null。
+ * [stage] は、計算に使った作品全体の弱い部分と強い部分がどの段階の値か。
  */
 class GainCurve(val gainsDb: FloatArray, val complete: Boolean, val stage: RangeStage? = null)
