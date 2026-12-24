@@ -1,6 +1,7 @@
 package app.promezzo.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,15 +43,17 @@ private const val GAIN_MAX = 18f
 /**
  * 再生中の曲の音量とゲインのグラフ。通しと拡大の 2 段で、縦線が再生位置。
  *
- * - 通し：曲全体の音量。拡大している範囲を枠で示す。タップすると [onTap] にその位置（ミリ秒）を渡す（null ならタップを受け付けない）
- * - 拡大：[window] の範囲の音量と、ゲイン（ゲイン曲線と、実際にかけたゲインの記録）。0 dB の線を引く
+ * - 通し：曲全体の音量。拡大している範囲を枠で示す。タップか左右のスワイプで、指の位置を拡大する
+ * - 拡大：[window] の範囲の音量と、ゲイン（ゲイン曲線と、実際にかけたゲインの記録）。0 dB の線を引く。左右のスワイプで範囲を前後に送る
+ *
+ * 操作で選んだ範囲の中央の位置（ミリ秒）を [onInspect] に渡す。null なら操作を受け付けない。
  *
  * 音量は元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、ブースト過大の位置（上端の三角形）を描く。
  * 処理の強さが 0 のときは、処理後の音量が元の音量に重なり、ゲイン曲線は 0 dB になる。目標とブースト過大は出さない。
  * 未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
  */
 @Composable
-fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
+fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val inputColor = colors.onSurfaceVariant.copy(alpha = 0.45f)
     val outputColor = colors.primary
@@ -77,8 +81,30 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> U
     }
 
     // pointerInput を作り直さずに、最新の曲の長さと処理を使う
-    val currentTap by rememberUpdatedState(onTap)
+    val currentInspect by rememberUpdatedState(onInspect)
     val currentDuration by rememberUpdatedState(state.durationMs)
+    val currentWindow by rememberUpdatedState(window)
+    // 画面の端から始めたスワイプが「戻る」の操作にならないようにする
+    val gestureArea = if (onInspect != null) Modifier.systemGestureExclusion() else Modifier
+    val overviewGestures = Modifier
+        .pointerInput(Unit) {
+            detectTapGestures { currentInspect?.invoke(positionToMs(it.x, size.width, currentDuration)) }
+        }
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { currentInspect?.invoke(positionToMs(it.x, size.width, currentDuration)) },
+            ) { change, _ -> currentInspect?.invoke(positionToMs(change.position.x, size.width, currentDuration)) }
+        }
+    val zoomGestures = Modifier.pointerInput(Unit) {
+        // 再描画の前に続けて届いた移動量も反映できるよう、スワイプ中の位置をここで持つ
+        var center = 0L
+        detectHorizontalDragGestures(
+            onDragStart = { center = currentWindow.centerMs },
+        ) { _, dx ->
+            center = currentWindow.scrolledCenterMs(center, dx / size.width, currentDuration)
+            currentInspect?.invoke(center)
+        }
+    }
 
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -92,11 +118,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> U
             }
         }
         Canvas(
-            Modifier.fillMaxWidth().padding(top = 2.dp).height(40.dp).pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    currentTap?.invoke((offset.x / size.width * currentDuration).toLong().coerceIn(0, currentDuration))
-                }
-            },
+            Modifier.fillMaxWidth().padding(top = 2.dp).height(40.dp).then(gestureArea).then(overviewGestures),
         ) {
             drawLoudness(graph, whole)
             val left = size.width * zoom.from
@@ -110,7 +132,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> U
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
-        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(56.dp)) {
+        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(56.dp).then(gestureArea).then(zoomGestures)) {
             clipRect { drawLoudness(state.zoomGraph, zoom) }
         }
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -124,7 +146,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> U
                 color = colors.onSurfaceVariant,
             )
         }
-        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(32.dp)) {
+        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(32.dp).then(gestureArea).then(zoomGestures)) {
             fun y(db: Float) = size.height * (1 - (db.coerceIn(GAIN_MIN, GAIN_MAX) - GAIN_MIN) / (GAIN_MAX - GAIN_MIN))
             clipRect {
                 drawHorizontal(y(0f), guideColor, dashed = true)
@@ -135,6 +157,10 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> U
         }
     }
 }
+
+/** 通しのグラフの横の位置 [x] に当たる、曲の中の時刻（ミリ秒）。 */
+private fun positionToMs(x: Float, width: Int, durationMs: Long): Long =
+    if (width <= 0) 0 else (x / width * durationMs).toLong().coerceIn(0, durationMs)
 
 /** 横軸に表示する範囲（曲全体に対する割合）。 */
 private class Span(val from: Float, val to: Float) {

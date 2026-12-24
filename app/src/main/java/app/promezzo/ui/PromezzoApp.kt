@@ -363,7 +363,7 @@ private fun NowPlayingBar(
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
     var dragValue by remember { mutableStateOf<Float?>(null) }
-    // 停止中に通しのグラフをタップした位置。その周辺を拡大する。再生を始める・曲やシークで位置が変わると消し、再生位置の周辺に戻す
+    // 停止中にグラフのタップかスワイプで選んだ位置。その周辺を拡大する。再生を始める・曲やシークで位置が変わると消し、再生位置の周辺に戻す
     var inspectedMs by remember(state.trackUri, state.showsPause) { mutableStateOf<Long?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
     val progress = (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -423,7 +423,7 @@ private fun NowPlayingBar(
                     gainGraph,
                     window = inspectedMs?.let { ZoomWindow.centeredAt(it, gainGraph.durationMs) }
                         ?: ZoomWindow.aroundPlayhead(gainGraph.positionMs, gainGraph.durationMs),
-                    onTap = if (state.showsPause) null else { ms -> inspectedMs = ms },
+                    onInspect = if (state.showsPause) null else { ms -> inspectedMs = ms },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
                 // タップでもドラッグでも、指を離したときにその位置へシークする
