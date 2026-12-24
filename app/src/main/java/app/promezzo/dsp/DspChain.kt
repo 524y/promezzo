@@ -1,11 +1,14 @@
 package app.promezzo.dsp
 
+import kotlin.math.abs
 import kotlin.math.log10
+import kotlin.math.pow
 
 /**
  * 再生中の音声に適用する処理の全体（ゲイン曲線 → リミッター）と、処理あり/なしの切り替え。
  *
  * 切り替えは処理の再構成をせず、処理した音と元の音を [CROSSFADE_SECONDS] かけてクロスフェードする。
+ * 音量が急に変わって聞こえないよう、ゲインが dB で一定の速さで変わる割合で混ぜる（[wetRatio]）。
  * 処理なしのときもゲイン曲線とリミッターは動かし続けるので、処理ありに戻した瞬間から適切なゲインで鳴る。
  * 元の音はリミッターと同じだけ遅らせ、切り替えで時間がずれないようにする。
  *
@@ -56,7 +59,7 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
     private var sampleRate = 0
     private var channelCount = 0
 
-    /** 処理した音の割合（0 = 元の音、1 = 処理した音） */
+    /** 切り替えの進み具合（0 = 元の音、1 = 処理した音） */
     private var mix = if (enabled) 1f else 0f
     private var mixStep = 0f
 
@@ -118,15 +121,25 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
         var i = 0
         for (frame in 0 until frameCount) {
             mix = if (mix < target) minOf(target, mix + mixStep) else maxOf(target, mix - mixStep)
+            val wet = wetRatio(curveGains[frame], mix)
             for (c in 0 until channelCount) {
                 val d = dry[i]
-                samples[i] = d + (samples[i] - d) * mix
+                samples[i] = d + (samples[i] - d) * wet
                 i++
             }
         }
     }
 
-    /** ゲイン曲線のゲインをかける。曲線を使えないときは 0 dB にし、切り替え中は 2 つを混ぜる。 */
+    /**
+     * 切り替えの進み具合が [progress] のときに混ぜる、処理した音の割合。
+     *
+     * 割合を一定の速さで変えると、ゲインが大きいときは初めの一瞬で音量が大きく上がる。混ぜた結果のゲインが
+     * [gain] の [progress] 乗（dB では [progress] 倍）になる割合を求める。
+     */
+    private fun wetRatio(gain: Float, progress: Float): Float =
+        if (abs(gain - 1f) < 1e-3f) progress else (gain.pow(progress) - 1f) / (gain - 1f)
+
+    /** ゲイン曲線のゲインをかけ、かけたゲインを [curveGains] に残す。曲線を使えないときは 0 dB にし、切り替え中は 2 つを混ぜる。 */
     private fun applyGain(samples: FloatArray, frameCount: Int) {
         if (curveGains.size < frameCount) curveGains = FloatArray(frameCount)
         val hasCurve = curveGain.fill(curveGains, frameCount)
@@ -149,6 +162,7 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
                 curveMix = if (curveMix < target) minOf(target, curveMix + curveMixStep) else maxOf(target, curveMix - curveMixStep)
             }
             g = 1f + (curveGains[f] - 1f) * curveMix
+            curveGains[f] = g
             for (c in 0 until ch) samples[i + c] *= g
             i += ch
         }
@@ -182,7 +196,7 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
     }
 
     companion object {
-        const val CROSSFADE_SECONDS = 0.05
+        const val CROSSFADE_SECONDS = 2.0
         const val CURVE_CROSSFADE_SECONDS = 2.0
     }
 }

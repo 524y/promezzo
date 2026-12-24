@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.pow
 
 class DspChainTest {
@@ -42,14 +43,14 @@ class DspChainTest {
         val chain = chain(enabled = true, "1" to flat(18f))
         processInChunks(chain, quiet(60.0), 2)
 
-        // 切り替えの前後を含む 1 秒を、途中で処理なしにして出力の連続性を見る
-        val frames = rate
-        val input = quiet(1.0, startFrame = 60L * rate)
+        // 切り替えの前後を含む 4 秒を、途中で処理なしにして出力の連続性を見る
+        val frames = 4 * rate
+        val input = quiet(4.0, startFrame = 60L * rate)
         val output = input.copyOf()
         val chunk = 480
         var pos = 0
         while (pos < frames) {
-            if (pos == frames / 2) chain.enabled = false
+            if (pos == rate) chain.enabled = false
             val buf = output.copyOfRange(pos * 2, (pos + chunk) * 2)
             chain.process(buf, chunk)
             System.arraycopy(buf, 0, output, pos * 2, chunk * 2)
@@ -65,6 +66,22 @@ class DspChainTest {
         // 終わりは元の音（遅延あり）になっている
         val last = output.size - 2
         assertEquals(input[last - latency * 2], output[last], 1e-7f)
+    }
+
+    @Test
+    fun enabling_raisesTheLevelEvenlyInDecibels() {
+        val chain = chain(enabled = false, "1" to flat(18f))
+        processInChunks(chain, quiet(1.0), 2)
+        chain.enabled = true
+        // 2 秒かけて +18 dB まで上がる。0.5 秒ごとの終わりのゲインは、4.5 dB ずつ増える
+        for (step in 1..4) {
+            val input = quiet(0.5, startFrame = rate + (step - 1) * rate / 2L)
+            val output = input.copyOf()
+            processInChunks(chain, output, 2)
+            // 終わりの 10 ms（1 kHz の 10 周期）のピークで比べる
+            val peak = (output.size - 960 until output.size).maxOf { abs(output[it]) }
+            assertEquals("${step * 0.5} 秒後", -40.0 + 4.5 * step, 20 * log10(peak.toDouble()), 0.2)
+        }
     }
 
     @Test
