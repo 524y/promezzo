@@ -54,6 +54,8 @@ fun WorkList(
     listState: LazyListState,
     analyzed: Set<String>,
     onOpen: (Work) -> Unit,
+    onPlay: (Performance) -> Unit,
+    onAdd: (Performance) -> Unit,
 ) {
     LazyColumn(state = listState) {
         items(works, key = { it.key }) { work ->
@@ -75,6 +77,10 @@ fun WorkList(
                         StatusLine(analysisLabel(work.performances.flatMap { it.tracks }, analyzed))
                     }
                 },
+                // 演奏が複数ある作品は、演奏の一覧で選ぶ
+                trailingContent = work.performances.singleOrNull()?.let { p ->
+                    { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) }
+                },
             ) {
                 Text(work.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -88,6 +94,8 @@ fun PerformanceList(
     work: Work,
     analyzed: Set<String>,
     onOpen: (Performance) -> Unit,
+    onPlay: (Performance) -> Unit,
+    onAdd: (Performance) -> Unit,
 ) {
     LazyColumn {
         items(work.performances, key = { it.id }) { p ->
@@ -107,6 +115,7 @@ fun PerformanceList(
                         StatusLine(analysisLabel(p.tracks, analyzed))
                     }
                 },
+                trailingContent = { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) },
             ) {
                 Text(p.performer ?: "演奏者不明", maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -121,6 +130,8 @@ fun MovementList(
     performance: Performance,
     analyzed: Set<String>,
     onPlay: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onAddTrack: (Int) -> Unit,
 ) {
     val first = performance.tracks.first()
     LazyColumn {
@@ -144,6 +155,7 @@ fun MovementList(
                     )
                 }
             }
+            QueueButtons(onPlay = { onPlay(0) }, onAdd = onAdd)
             HorizontalDivider()
         }
         itemsIndexed(performance.tracks, key = { _, t -> t.id }) { index, track ->
@@ -152,7 +164,7 @@ fun MovementList(
                 leadingContent = {
                     Text("${index + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(28.dp))
                 },
-                trailingContent = { TrackTrailing(track, analyzed) },
+                trailingContent = { TrackTrailing(track, analyzed, onAdd = { onAddTrack(index) }) },
             ) {
                 Text(performance.segment.movements[index])
             }

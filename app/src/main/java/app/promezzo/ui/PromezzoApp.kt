@@ -35,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -57,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.promezzo.CurveNotice
 import app.promezzo.LibraryState
@@ -119,7 +123,19 @@ fun PromezzoApp(viewModel: MainViewModel) {
         LibraryTab.COMPOSERS -> work?.title ?: composer?.title()
     } ?: "promezzo"
 
+    // キューに追加したことを知らせる。続けて追加したら、前の知らせを待たずに置き換える
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun added(count: Int) {
+        if (count == 0) return
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar("$count 曲をキューに追加しました")
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column {
                 TopAppBar(
@@ -171,22 +187,48 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 state.catalog.segmentsByAlbum[openAlbum.key].orEmpty(),
                                 analyzed,
                                 onPlay = { index -> viewModel.play(openAlbum, index) },
+                                onAdd = { added(viewModel.addToQueue(openAlbum)) },
+                                onAddTrack = { index -> added(viewModel.addToQueue(openAlbum, index)) },
+                                onPlayWork = { viewModel.play(it, 0) },
+                                onAddWork = { added(viewModel.addToQueue(it)) },
                             )
                         } else {
-                            AlbumList(state.albums, albumListState, analyzed, onOpen = { openAlbumKey = it.key })
+                            AlbumList(
+                                state.albums,
+                                albumListState,
+                                analyzed,
+                                onOpen = { openAlbumKey = it.key },
+                                onPlay = { viewModel.play(it, 0) },
+                                onAdd = { added(viewModel.addToQueue(it)) },
+                            )
                         }
                     LibraryTab.COMPOSERS -> when {
                         performance != null -> MovementList(
                             performance,
                             analyzed,
                             onPlay = { index -> viewModel.play(performance, index) },
+                            onAdd = { added(viewModel.addToQueue(performance)) },
+                            onAddTrack = { index -> added(viewModel.addToQueue(performance, index)) },
                         )
-                        work != null -> PerformanceList(work, analyzed, onOpen = { performanceId = it.id })
-                        composer != null -> WorkList(composer.works, workListState, analyzed, onOpen = { w ->
-                            workKey = w.key
-                            // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
-                            performanceId = w.performances.singleOrNull()?.id
-                        })
+                        work != null -> PerformanceList(
+                            work,
+                            analyzed,
+                            onOpen = { performanceId = it.id },
+                            onPlay = { viewModel.play(it, 0) },
+                            onAdd = { added(viewModel.addToQueue(it)) },
+                        )
+                        composer != null -> WorkList(
+                            composer.works,
+                            workListState,
+                            analyzed,
+                            onOpen = { w ->
+                                workKey = w.key
+                                // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
+                                performanceId = w.performances.singleOrNull()?.id
+                            },
+                            onPlay = { viewModel.play(it, 0) },
+                            onAdd = { added(viewModel.addToQueue(it)) },
+                        )
                         else -> ComposerList(state.catalog.composers, composerListState, onOpen = { composerKey = it.key })
                     }
                 }
@@ -218,6 +260,8 @@ private fun AlbumList(
     listState: LazyListState,
     analyzed: Set<String>,
     onOpen: (Album) -> Unit,
+    onPlay: (Album) -> Unit,
+    onAdd: (Album) -> Unit,
 ) {
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -251,6 +295,7 @@ private fun AlbumList(
                         )
                     }
                 },
+                trailingContent = { QueueMenu(onPlay = { onPlay(album) }, onAdd = { onAdd(album) }) },
             ) {
                 Text(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -259,13 +304,20 @@ private fun AlbumList(
     }
 }
 
-/** アルバムの曲の一覧。作品が複数あるアルバムでは、作品の名前を見出しにする（推定した作品の区切りの確認にもなる）。 */
+/**
+ * アルバムの曲の一覧。作品が複数あるアルバムでは、作品の名前を見出しにする（推定した作品の区切りの確認にもなる）。
+ * 見出しのメニューで、その作品だけを再生・キューに追加できる。
+ */
 @Composable
 private fun AlbumDetail(
     album: Album,
     works: List<Performance>,
     analyzed: Set<String>,
     onPlay: (Int) -> Unit,
+    onAdd: () -> Unit,
+    onAddTrack: (Int) -> Unit,
+    onPlayWork: (Performance) -> Unit,
+    onAddWork: (Performance) -> Unit,
 ) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
     val first = album.tracks.first()
@@ -296,18 +348,26 @@ private fun AlbumDetail(
                     )
                 }
             }
+            QueueButtons(onPlay = { onPlay(0) }, onAdd = onAdd)
             HorizontalDivider()
         }
         album.tracks.forEachIndexed { index, track ->
             workStarts[track.id]?.let { p ->
                 item(key = "work-${p.id}") {
-                    Text(
-                        listOfNotNull(p.segment.composer?.displayName, p.segment.title).joinToString("：")
-                            .let { if (p.segment.fromAlbumTitle) "$it（アルバム名）" else it },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-                    )
+                    // メニューのボタンの右端を、曲の行のメニュー（ListItem の余白 16 dp）とそろえる
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            listOfNotNull(p.segment.composer?.displayName, p.segment.title).joinToString("：")
+                                .let { if (p.segment.fromAlbumTitle) "$it（アルバム名）" else it },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        QueueMenu(onPlay = { onPlayWork(p) }, onAdd = { onAddWork(p) })
+                    }
                 }
             }
             item(key = track.id) {
@@ -331,7 +391,7 @@ private fun AlbumDetail(
                             }
                         }
                     },
-                    trailingContent = { TrackTrailing(track, analyzed) },
+                    trailingContent = { TrackTrailing(track, analyzed, onAdd = { onAddTrack(index) }) },
                 ) {
                     Text(if (workStarts.isNotEmpty()) movementNames[track.id] ?: track.title else track.title)
                 }

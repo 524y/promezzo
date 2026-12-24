@@ -18,9 +18,9 @@ import app.promezzo.library.Track
 fun analysisLabel(tracks: List<Track>, analyzed: Set<String>): String =
     AnalysisLabel.of(tracks.count { it.id.toString() in analyzed }, tracks.size)
 
-/** 曲の行の右端：解析済みの印と長さ。 */
+/** 曲の行の右端：解析済みの印、長さ、キューに追加するメニュー。 */
 @Composable
-fun TrackTrailing(track: Track, analyzed: Set<String>) {
+fun TrackTrailing(track: Track, analyzed: Set<String>, onAdd: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (track.id.toString() in analyzed) {
             Icon(
@@ -32,5 +32,6 @@ fun TrackTrailing(track: Track, analyzed: Set<String>) {
             Spacer(Modifier.width(4.dp))
         }
         Text(formatDuration(track.durationMs))
+        QueueMenu(onPlay = null, onAdd = onAdd)
     }
 }

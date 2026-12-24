@@ -202,14 +202,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** アルバム全体を再生キューにして、[startIndex] の曲から再生する。ゲイン曲線は作品の境目で区切る。 */
     fun play(album: Album, startIndex: Int) {
-        val catalog = (_library.value as? LibraryState.Loaded)?.catalog
-        val workIds = catalog?.workIds(album)
-        playItems(album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }, startIndex)
+        playItems(items(album), startIndex)
     }
 
     /** 作品の 1 つの演奏（の楽章）だけを再生キューにして、[startIndex] の楽章から再生する。 */
     fun play(performance: Performance, startIndex: Int) {
-        playItems(performance.tracks.map { it.toMediaItem(performance.id) }, startIndex)
+        playItems(items(performance), startIndex)
+    }
+
+    /** アルバム全体（[index] を指定したらその曲だけ）を再生キューの最後に追加し、追加した曲の数を返す。 */
+    fun addToQueue(album: Album, index: Int? = null): Int = addItems(items(album), index)
+
+    /** 作品の 1 つの演奏（[index] を指定したらその楽章だけ）を再生キューの最後に追加し、追加した曲の数を返す。 */
+    fun addToQueue(performance: Performance, index: Int? = null): Int = addItems(items(performance), index)
+
+    private fun items(album: Album): List<MediaItem> {
+        val workIds = (_library.value as? LibraryState.Loaded)?.catalog?.workIds(album)
+        return album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }
+    }
+
+    private fun items(performance: Performance): List<MediaItem> =
+        performance.tracks.map { it.toMediaItem(performance.id) }
+
+    /**
+     * 再生キューの最後に追加する。再生中・一時停止中の曲と位置は変えない。
+     * キューが空か、最後まで再生し終わっているときは、追加した曲から再生を始める。
+     */
+    private fun addItems(all: List<MediaItem>, index: Int?): Int {
+        val c = controller ?: return 0
+        val added = if (index == null) all else listOf(all[index])
+        if (c.mediaItemCount == 0 || c.playbackState == Player.STATE_ENDED) {
+            val before = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            playItems(before + added, before.size)
+        } else {
+            c.addMediaItems(added)
+        }
+        return added.size
     }
 
     private var queueRestoreTried = false

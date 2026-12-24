@@ -2,6 +2,7 @@ package app.promezzo.queue
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import app.promezzo.playback.EXTRA_WORK_ID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,7 +13,8 @@ import kotlinx.coroutines.launch
 /**
  * 再生キューと再生位置を [QueueStore] に記録する。再生サービスのメインスレッドで動かす。
  *
- * - 再生中は 5 秒ごと、一時停止したとき、曲が変わったとき（キューを変えたときも）に記録する。
+ * - 再生中は 5 秒ごと、一時停止したとき、曲が変わったとき、キューを変えたときに記録する。
+ * - キューが空になったら記録を削除する。
  * - キューの最後まで再生したら記録を削除する（次回の起動時には戻さない）。
  */
 class QueueRecorder(private val player: Player, private val scope: CoroutineScope) : Player.Listener {
@@ -37,6 +39,11 @@ class QueueRecorder(private val player: Player, private val scope: CoroutineScop
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = save()
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+        if (timeline.isEmpty) QueueStore.clear() else save()
+    }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (!isPlaying) save()
