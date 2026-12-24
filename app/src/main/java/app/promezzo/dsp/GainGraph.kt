@@ -10,7 +10,6 @@ import kotlin.math.pow
  * @property outputLufs ゲイン曲線をかけた後の音量（LUFS）。曲線がない区間は NaN
  * @property gainDb ゲイン曲線の値（区間の平均、dB）。曲線がない区間は NaN
  * @property analyzedFraction 解析が済んだ部分の割合（0〜1）。解析が途中の曲で、グラフのどこまでが解析済みかを示す
- * @property overBoost ブースト過大の位置（曲全体に対する割合、0〜1）。曲線がある部分だけ（[GainCurve.overBoost]）
  */
 class GainGraph(
     val points: Int,
@@ -18,7 +17,6 @@ class GainGraph(
     val outputLufs: FloatArray,
     val gainDb: FloatArray,
     val analyzedFraction: Float,
-    val overBoost: FloatArray,
 ) {
     companion object {
         /**
@@ -27,14 +25,12 @@ class GainGraph(
          * @param energies 解析が済んだ部分のエネルギー（途中の結果でもよい）
          * @param gainsDb ゲイン曲線（100 ms ごとの dB）。null なら曲線なし
          * @param durationSeconds 曲の長さ。解析が途中でも、横軸は曲全体にする（0 以下なら解析が済んだ長さ）
-         * @param overBoost ブースト過大の箇所のブロックの番号
          */
         fun build(
             energies: FloatArray,
             gainsDb: FloatArray?,
             durationSeconds: Double,
             points: Int,
-            overBoost: List<Int> = emptyList(),
         ): GainGraph {
             val blocks = energies.size
             val totalBlocks = maxOf(
@@ -75,8 +71,7 @@ class GainGraph(
                     }
                 }
             }
-            val marks = overBoost.map { it.toFloat() / totalBlocks }.toFloatArray()
-            return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks, marks)
+            return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks)
         }
 
         /** 拡大表示の 1 区間の長さ（秒）。ゲインの計算に使うラウドネスの窓（400 ms）に合わせる */
@@ -88,7 +83,7 @@ class GainGraph(
             return ceil(seconds / ZOOM_POINT_SECONDS).toInt().coerceAtLeast(1)
         }
 
-        /** 処理なし（処理の強さ 0）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB で、ブースト過大はない。 */
+        /** 処理なし（処理の強さ 0）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB。 */
         fun unprocessed(energies: FloatArray, durationSeconds: Double, points: Int): GainGraph =
             build(energies, FloatArray(energies.size), durationSeconds, points)
     }

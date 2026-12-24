@@ -19,8 +19,6 @@ package app.promezzo.dsp
  * 3. 上げる速さを [RISE_DB_PER_SECOND] に制限する（前から順に処理）。
  * 4. 下げる速さを [FALL_DB_PER_SECOND] に制限する（後ろから順に処理）。強音の手前から少しずつ下がる。
  * 5. 1 秒の移動平均で角を丸める。
- * 6. ブースト過大の箇所を求める（[overBoostDb]）。5 のゲインをかけた後の音量が、作品の強い部分の処理後の音量を超える箇所で、
- *    弱音用のゲインが短い強音に残ると起こる。超えた分を [AccentHandling.lowerRatio] の割合だけ引き、3〜5 をやり直す。
  *
  * 作品全体の弱い部分と強い部分（[LoudnessRange]）は、作品の曲がすべて解析済みになるまでは、一般的な値か、
  * 一定の間隔で解析した結果からの推定値を使う（[RangeStage]）。
@@ -40,12 +38,6 @@ object GainPlanner {
     /** 6 秒窓の中央値より大きい音のために下げる割合（必要な分のうち） */
     const val SHORT_WINDOW_RATIO = 0.5
 
-    /** ブースト過大とみなす、超えた分の下限（dB）。聴いてもわからない小さな差を除く */
-    const val OVER_BOOST_MIN_DB = 2.0
-
-    /** ブースト過大の印の間隔の下限（3 秒）。これより近い箇所は 1 つにまとめる */
-    const val OVER_BOOST_MARK_GAP_BLOCKS = 30
-
     /** 持ち上げた後の 400 ms ラウドネスの上限（目標からの差、LU） */
     const val BOOST_CEILING_LU = 10.0
 
@@ -60,7 +52,6 @@ object GainPlanner {
     fun plan(
         tracks: List<LoudnessProfile?>,
         params: GainParams,
-        accent: AccentHandling,
         works: List<String?>? = null,
         unavailable: Set<Int> = emptySet(),
         samples: List<SampledLoudness?>? = null,
@@ -82,7 +73,7 @@ object GainPlanner {
             }
             val run = tracks.subList(start, end).map { it!! }
             val (range, stage) = ranges[start]
-            val (gains, marks) = planWithMarks(concat(run.map { it.energies }), params, accent, range)
+            val gains = planContinuous(concat(run.map { it.energies }), params, range)
             var offset = 0
             for ((k, t) in run.withIndex()) {
                 val n = t.energies.size
@@ -92,7 +83,6 @@ object GainPlanner {
                         gains.copyOfRange(offset, offset + usable),
                         t.complete,
                         stage,
-                        marks.filter { it in offset until offset + usable }.map { it - offset },
                     )
                 }
                 offset += n
@@ -146,19 +136,10 @@ object GainPlanner {
     fun planContinuous(
         energy: FloatArray,
         params: GainParams,
-        accent: AccentHandling,
         range: LoudnessRange? = null,
-    ): FloatArray = planWithMarks(energy, params, accent, range).first
-
-    /** [planContinuous] のゲイン曲線と、ブースト過大の箇所のブロックの番号（[accent] によらない）。 */
-    private fun planWithMarks(
-        energy: FloatArray,
-        params: GainParams,
-        accent: AccentHandling,
-        range: LoudnessRange?,
-    ): Pair<FloatArray, List<Int>> {
+    ): FloatArray {
         val n = energy.size
-        if (n == 0) return FloatArray(0) to emptyList()
+        if (n == 0) return FloatArray(0)
         val maxBoost = params.maxBoostDb.coerceAtLeast(0.0)
         // 全体が無音なら範囲を求められないが、ゲートですべて除かれて 0 dB になるので、どの値でもよい
         val workRange = range
@@ -176,49 +157,7 @@ object GainPlanner {
         }
 
         limitSpeed(g)
-        val base = movingAverage(g, SMOOTH_BLOCKS)
-
-        val excess = overBoostDb(momentary, base, fast, workRange.topLufs(params))
-        val marks = overBoostMarks(excess)
-        if (marks.isEmpty() || accent.lowerRatio == 0.0) return base to marks
-        for (i in 0 until n) g[i] = maxOf(0.0, g[i] - accent.lowerRatio * excess[i])
-        limitSpeed(g)
-        return movingAverage(g, SMOOTH_BLOCKS) to marks
-    }
-
-    /**
-     * ブーストした結果、作品の強い部分の処理後の音量 [topLufs] を超えた分（dB）。超えていないブロックは 0。
-     *
-     * もともと強い部分より大きい音は、その音量に合わせたゲイン [fast] をかけた音量までは超えたとみなさない。
-     * 超えた分は [gain] を上限にする（元の音量より下げない）。続いて超えている範囲の最大が [OVER_BOOST_MIN_DB] より
-     * 小さければ、その範囲は 0 にする。
-     */
-    private fun overBoostDb(momentary: DoubleArray, gain: FloatArray, fast: DoubleArray, topLufs: Double): DoubleArray {
-        val n = momentary.size
-        val out = DoubleArray(n) { i ->
-            if (momentary[i] < Loudness.GATE_LUFS) return@DoubleArray 0.0
-            val allowed = maxOf(0.0, fast[i], topLufs - momentary[i])
-            maxOf(0.0, gain[i] - allowed)
-        }
-        var i = 0
-        while (i < n) {
-            var end = i
-            var peak = 0.0
-            while (end < n && out[end] > 0) peak = maxOf(peak, out[end++])
-            if (peak < OVER_BOOST_MIN_DB) out.fill(0.0, i, end)
-            i = end + 1
-        }
-        return out
-    }
-
-    /** 超えている範囲の始まりのブロック。前の印から [OVER_BOOST_MARK_GAP_BLOCKS] 以内のものは省く。 */
-    private fun overBoostMarks(excess: DoubleArray): List<Int> {
-        val marks = ArrayList<Int>()
-        for (i in excess.indices) {
-            val starts = excess[i] > 0 && (i == 0 || excess[i - 1] <= 0)
-            if (starts && (marks.isEmpty() || i - marks.last() > OVER_BOOST_MARK_GAP_BLOCKS)) marks += i
-        }
-        return marks
+        return movingAverage(g, SMOOTH_BLOCKS)
     }
 
     /** 上げる速さと下げる速さを制限する。 */

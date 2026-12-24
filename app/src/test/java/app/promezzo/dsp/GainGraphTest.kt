@@ -39,15 +39,6 @@ class GainGraphTest {
     }
 
     @Test
-    fun overBoost_isPlacedOnTheWholeTrack() {
-        // 40 秒の曲の、最初の 20 秒だけ解析済み。10 秒の位置にブースト過大がある
-        val energies = FloatArray(200) { if (it < 100) energy(-36.0) else energy(-14.0) }
-        val g = GainGraph.build(energies, null, durationSeconds = 40.0, points = 4, overBoost = listOf(100))
-        assertEquals(1, g.overBoost.size)
-        assertEquals(0.25f, g.overBoost[0], 0.001f)
-    }
-
-    @Test
     fun unprocessed_outputEqualsInput_withZeroGain() {
         // 20 秒の曲の、最初の 10 秒だけ解析済み
         val energies = FloatArray(100) { if (it < 50) energy(-36.0) else energy(-14.0) }
@@ -57,7 +48,6 @@ class GainGraphTest {
         assertEquals(0f, g.gainDb[0], 0f)
         assertEquals(0f, g.gainDb[1], 0f)
         assertTrue(g.gainDb[2].isNaN())
-        assertEquals(0, g.overBoost.size)
     }
 
     @Test

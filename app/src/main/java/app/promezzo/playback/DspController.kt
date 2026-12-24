@@ -1,7 +1,6 @@
 package app.promezzo.playback
 
 import android.content.Context
-import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.Preset
 import app.promezzo.dsp.ProcessingLevel
@@ -13,8 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 data class DspSettings(
     val preset: Preset = Preset.WALK,
     val enabled: Boolean = true,
-    /** ブースト過大の箇所で、超えた分をどれだけ下げるか */
-    val accent: AccentHandling = AccentHandling.BALANCED,
 ) {
     /** 処理の強さ 0〜4（[ProcessingLevel]） */
     val level: Int get() = ProcessingLevel.of(enabled, preset)
@@ -36,7 +33,6 @@ object DspController {
     private const val PREFS = "dsp"
     private const val KEY_PRESET = "preset"
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_ACCENT = "accent"
 
     val chain = DspChain()
 
@@ -53,10 +49,7 @@ object DspController {
         val preset = prefs.getString(KEY_PRESET, null)
             ?.let { name -> Preset.entries.find { it.name == name } }
             ?: Preset.WALK
-        val accent = prefs.getString(KEY_ACCENT, null)
-            ?.let { name -> AccentHandling.entries.find { it.name == name } }
-            ?: AccentHandling.BALANCED
-        apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true), accent))
+        apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true)))
     }
 
     fun update(context: Context, settings: DspSettings) {
@@ -64,7 +57,6 @@ object DspController {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_PRESET, settings.preset.name)
             .putBoolean(KEY_ENABLED, settings.enabled)
-            .putString(KEY_ACCENT, settings.accent.name)
             .apply()
     }
 

@@ -61,10 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.promezzo.CurveNotice
 import app.promezzo.LibraryState
 import app.promezzo.MainViewModel
-import app.promezzo.DspMeter
 import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
-import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.dsp.ZoomWindow
 import app.promezzo.playback.DspSettings
@@ -82,7 +80,6 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val curveNotice by viewModel.curveNotice.collectAsStateWithLifecycle()
-    val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
     val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
@@ -154,12 +151,10 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onPrevious = { viewModel.previous() },
                     onSeek = { viewModel.seekTo(it) },
                     dspSettings = dspSettings,
-                    dspMeter = dspMeter,
                     gainGraph = gainGraph,
                     showDetails = showDetails,
                     onToggleDetails = viewModel::toggleDetails,
                     onLevel = viewModel::setLevel,
-                    onAccent = viewModel::setAccentHandling,
                 )
             }
         },
@@ -354,12 +349,10 @@ private fun NowPlayingBar(
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
     dspSettings: DspSettings,
-    dspMeter: DspMeter,
     gainGraph: GainGraphState,
     showDetails: Boolean,
     onToggleDetails: () -> Unit,
     onLevel: (Int) -> Unit,
-    onAccent: (AccentHandling) -> Unit,
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
     var dragValue by remember { mutableStateOf<Float?>(null) }
@@ -447,7 +440,6 @@ private fun NowPlayingBar(
                 )
             }
             LevelSelector(dspSettings, showDetails, onToggleDetails, onLevel)
-            if (showDetails) DspDetails(dspSettings, dspMeter, onAccent)
         }
     }
 }
@@ -493,65 +485,4 @@ private fun LevelSelector(
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-/** 詳細を表示しているときだけ出す、処理の設定と状態。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DspDetails(
-    settings: DspSettings,
-    meter: DspMeter,
-    onAccent: (AccentHandling) -> Unit,
-) {
-    // 事前解析で、ブーストで作品の強い部分より大きくなる箇所をどう扱うか（聴き比べて決めるための設定）
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ブースト過大", style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(12.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            AccentHandling.entries.forEachIndexed { index, accent ->
-                SegmentedButton(
-                    selected = settings.accent == accent,
-                    onClick = { onAccent(accent) },
-                    shape = SegmentedButtonDefaults.itemShape(index, AccentHandling.entries.size),
-                    icon = {},
-                ) {
-                    Text(accent.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-    }
-    // 行数が変わってパネルの高さが変わらないよう、ゲインの表示は常に 2 行（1 行ずつ省略する）にする
-    val source = when {
-        !meter.usingCurve -> "ゲイン曲線なし"
-        meter.curveStage != null -> "事前解析・作品の強弱は${meter.curveStage.label}"
-        else -> "事前解析"
-    }
-    val gainLine: String
-    val reductionLine: String
-    if (settings.enabled && !meter.active) {
-        gainLine = "一時停止中"
-        reductionLine = "ゲインとリミッターは再生中に表示する"
-    } else if (settings.enabled) {
-        gainLine = "ゲイン ${formatDb(meter.gainDb)}（$source）"
-        reductionLine = "リミッター ${formatDb(meter.limiterGainDb)}"
-    } else {
-        // 処理なしのときは、処理の値（止める前のゲインなど）を出さない
-        gainLine = "処理なしで再生中"
-        reductionLine = "ゲインとリミッターはかけていない"
-    }
-    Text(gainLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-    Text(reductionLine, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    // 事前解析が正しく働いているかを確かめるための表示
-    val details = listOfNotNull(
-        if (meter.usingCurve) {
-            "曲線の位置 ${formatDuration((meter.curvePositionSeconds * 1000).toLong())}" +
-                " / ${formatDuration((meter.curveLengthSeconds * 1000).toLong())}"
-        } else {
-            null
-        },
-        meter.analysisRange?.let { (low, high) -> "解析 弱 ${formatLufs(low)} ・ 強 ${formatLufs(high)}" },
-    )
-    if (details.isNotEmpty()) {
-        Text(details.joinToString(" ・ "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }

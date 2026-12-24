@@ -25,7 +25,7 @@ class LoudnessRangeTest {
 
     @Test
     fun range_mapsWeakToStrongIntoTheWidth() {
-        val g = GainPlanner.planContinuous(crescendo, params, AccentHandling.KEEP)
+        val g = GainPlanner.planContinuous(crescendo, params)
         // 処理後：強音 -16、弱音 -16 − 8 = -24
         assertEquals(16.0, at(g, 60.0), 0.05)
         assertEquals(4.0, at(g, 180.0), 0.05)
@@ -35,7 +35,7 @@ class LoudnessRangeTest {
     fun range_keepsStrongPartsAboveTheTarget() {
         // 強い部分（-10）が目標（-16）より大きい作品：-10 は下げず、弱い部分を -10 − 8 = -18 まで上げる
         val loud = profile(120.0 to -30.0, 120.0 to -10.0)
-        val g = GainPlanner.planContinuous(loud, params, AccentHandling.KEEP)
+        val g = GainPlanner.planContinuous(loud, params)
         assertEquals(12.0, at(g, 60.0), 0.05)
         assertEquals(0.0, at(g, 180.0), 0.05)
     }
@@ -58,7 +58,7 @@ class LoudnessRangeTest {
     @Test
     fun range_doesNotCompressNarrowWorks() {
         val narrow = profile(120.0 to -26.0, 120.0 to -20.0)
-        val g = GainPlanner.planContinuous(narrow, params, AccentHandling.KEEP)
+        val g = GainPlanner.planContinuous(narrow, params)
         assertEquals(4.0, at(g, 60.0), 0.05)
         assertEquals(4.0, at(g, 180.0), 0.05)
     }
@@ -69,7 +69,7 @@ class LoudnessRangeTest {
         val loud = profile(120.0 to -30.0, 120.0 to -8.0)
         val quiet = profile(120.0 to -60.0, 120.0 to -50.0)
         for (e in listOf(loud, quiet, crescendo)) {
-            val g = GainPlanner.planContinuous(e, params, AccentHandling.KEEP)
+            val g = GainPlanner.planContinuous(e, params)
             assertTrue(g.all { it >= -1e-4 && it <= 18.0001 })
         }
     }
@@ -85,7 +85,7 @@ class LoudnessRangeTest {
         val loudPartial = LoudnessProfile(profile(60.0 to -20.0), false)
         val loud = LoudnessProfile(profile(120.0 to -20.0), true)
         fun plan(second: LoudnessProfile?, sample: SampledLoudness?) = GainPlanner.plan(
-            listOf(quiet, second), params, AccentHandling.KEEP, listOf("w", "w"),
+            listOf(quiet, second), params, listOf("w", "w"),
             samples = listOf(null, sample),
         )
 
@@ -111,7 +111,7 @@ class LoudnessRangeTest {
         val done = LoudnessProfile(profile(120.0 to -40.0), true)
         val partial = LoudnessProfile(profile(60.0 to -20.0), false)
         val curves = GainPlanner.plan(
-            listOf(done, partial), params, AccentHandling.KEEP, listOf("a", "b"),
+            listOf(done, partial), params, listOf("a", "b"),
         )
         assertEquals(RangeStage.FINAL, curves[0]!!.stage)
         assertEquals(RangeStage.INITIAL, curves[1]!!.stage)
@@ -124,7 +124,7 @@ class LoudnessRangeTest {
         val failedPartial = LoudnessProfile(profile(60.0 to -20.0), false)
         for (failed in listOf(null, failedPartial)) {
             val curves = GainPlanner.plan(
-                listOf(done, failed), params, AccentHandling.KEEP, listOf("w", "w"),
+                listOf(done, failed), params, listOf("w", "w"),
                 unavailable = setOf(1),
             )
             assertEquals(RangeStage.FINAL, curves[0]!!.stage)

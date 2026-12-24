@@ -48,8 +48,8 @@ private const val GAIN_MAX = 18f
  *
  * 操作で選んだ範囲の中央の位置（ミリ秒）を [onInspect] に渡す。null なら操作を受け付けない。
  *
- * 音量は元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、ブースト過大の位置（上端の三角形）を描く。
- * 処理の強さが 0 のときは、処理後の音量が元の音量に重なり、ゲイン曲線は 0 dB になる。目標とブースト過大は出さない。
+ * 音量は元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）を描く。
+ * 処理の強さが 0 のときは、処理後の音量が元の音量に重なり、ゲイン曲線は 0 dB になる。目標は出さない。
  * 未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
  */
 @Composable
@@ -60,7 +60,6 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) 
     val curveColor = colors.tertiary.copy(alpha = 0.6f)
     val guideColor = colors.outline
     val playheadColor = colors.onSurface
-    val overBoostColor = colors.error
     val windowColor = colors.secondary
     val graph = state.graph
     val duration = state.durationMs.coerceAtLeast(1).toFloat()
@@ -75,7 +74,6 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) 
             drawSeries(g.inputLufs, span, inputColor, ::y)
             drawSeries(g.outputLufs, span, outputColor, ::y)
             if (g.analyzedFraction < 1f) drawVertical(g.analyzedFraction, span, guideColor, dashed = true)
-            g.overBoost.forEach { if (it in span) drawMark(size.width * span.toX(it), overBoostColor) }
         }
         drawVertical(position, span, playheadColor, dashed = false)
     }
@@ -113,8 +111,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) 
             if (state.targetLufs != null) Legend("目標", guideColor)
             when {
                 graph == null -> Text("未解析", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                state.targetLufs != null -> OverBoostLegend(graph.overBoost.size, overBoostColor)
-                else -> Text("処理なし", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                state.targetLufs == null -> Text("処理なし", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
         Canvas(
@@ -139,7 +136,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) 
             Text("ゲイン", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             if (graph != null) Legend("曲線", curveColor)
-            Legend("実際", outputColor)
+            Legend(state.gainDb?.let { "実際 ${formatDb(it)}" } ?: "実際", outputColor)
             Text(
                 "${GAIN_MIN.toInt()}〜+${GAIN_MAX.toInt()} dB",
                 style = MaterialTheme.typography.labelSmall,
@@ -178,30 +175,6 @@ private fun Legend(label: String, color: Color) {
     Spacer(Modifier.width(4.dp))
     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.width(10.dp))
-}
-
-@Composable
-private fun OverBoostLegend(count: Int, color: Color) {
-    Canvas(Modifier.width(8.dp).height(8.dp)) { drawMark(size.width / 2, color) }
-    Spacer(Modifier.width(4.dp))
-    Text(
-        "ブースト過大 $count か所",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-    )
-}
-
-/** [x] の位置の上端に、下向きの三角形を描く。 */
-private fun DrawScope.drawMark(x: Float, color: Color) {
-    val half = 4.dp.toPx()
-    val path = Path().apply {
-        moveTo(x - half, 0f)
-        lineTo(x + half, 0f)
-        lineTo(x, 7.dp.toPx())
-        close()
-    }
-    drawPath(path, color)
 }
 
 /** 値の列（曲全体の分）のうち、[span] の範囲を折れ線で描く。NaN の区間は線を切る。 */
