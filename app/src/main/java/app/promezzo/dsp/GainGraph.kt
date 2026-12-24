@@ -77,6 +77,10 @@ class GainGraph(
             val marks = overBoost.map { it.toFloat() / totalBlocks }.toFloatArray()
             return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks, marks)
         }
+
+        /** 処理なし（処理の強さ 0）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB で、ブースト過大はない。 */
+        fun unprocessed(energies: FloatArray, durationSeconds: Double, points: Int): GainGraph =
+            build(energies, FloatArray(energies.size), durationSeconds, points)
     }
 }
 

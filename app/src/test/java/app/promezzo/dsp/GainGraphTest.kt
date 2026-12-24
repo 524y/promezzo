@@ -1,5 +1,6 @@
 package app.promezzo.dsp
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +45,19 @@ class GainGraphTest {
         val g = GainGraph.build(energies, null, durationSeconds = 40.0, points = 4, overBoost = listOf(100))
         assertEquals(1, g.overBoost.size)
         assertEquals(0.25f, g.overBoost[0], 0.001f)
+    }
+
+    @Test
+    fun unprocessed_outputEqualsInput_withZeroGain() {
+        // 20 秒の曲の、最初の 10 秒だけ解析済み
+        val energies = FloatArray(100) { if (it < 50) energy(-36.0) else energy(-14.0) }
+        val g = GainGraph.unprocessed(energies, durationSeconds = 20.0, points = 4)
+        assertArrayEquals(g.inputLufs, g.outputLufs, 0.01f)
+        assertEquals(-36.0, g.outputLufs[0].toDouble(), 0.01)
+        assertEquals(0f, g.gainDb[0], 0f)
+        assertEquals(0f, g.gainDb[1], 0f)
+        assertTrue(g.gainDb[2].isNaN())
+        assertEquals(0, g.overBoost.size)
     }
 
     @Test

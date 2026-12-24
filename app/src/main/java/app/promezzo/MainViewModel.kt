@@ -98,12 +98,13 @@ data class DspMeter(
  * @param graph 事前解析の結果とゲイン曲線から作ったグラフ。未解析なら null
  * @param history 実際にかけたゲインの記録
  * @param position 再生位置（曲全体に対する割合）
+ * @param targetLufs 目標ラウドネス。処理の強さが 0 のときは null
  */
 class GainGraphState(
     val graph: GainGraph? = null,
     val history: FloatArray = FloatArray(0),
     val position: Float = 0f,
-    val targetLufs: Double = 0.0,
+    val targetLufs: Double? = null,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -301,7 +302,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** グラフの元にした値（同じなら作り直さない） */
-    private data class GraphKey(val mediaId: String, val blocks: Int, val curve: GainCurve?, val durationMs: Long)
+    private data class GraphKey(
+        val mediaId: String,
+        val blocks: Int,
+        val enabled: Boolean,
+        val curve: GainCurve?,
+        val durationMs: Long,
+    )
 
     private var graphCache: Pair<GraphKey, GainGraph>? = null
 
@@ -313,29 +320,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _gainGraph.value = GainGraphState()
             return
         }
-        val actual = if (chain.enabled) chain.appliedGainDb else 0.0
+        val enabled = chain.enabled
+        val actual = if (enabled) chain.appliedGainDb else 0.0
         if (record) history.record(mediaId, player.currentPosition, durationMs, actual)
 
         val graph = profile?.let {
-            val curve = chain.curves[mediaId]
-            val key = GraphKey(mediaId, it.energies.size, curve, durationMs)
+            // 処理の強さが 0 でも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
+            val curve = if (enabled) chain.curves[mediaId] else null
+            val key = GraphKey(mediaId, it.energies.size, enabled, curve, durationMs)
             graphCache?.takeIf { (k, _) -> k == key }?.second
                 ?: withContext(Dispatchers.Default) {
-                    GainGraph.build(
-                        it.energies,
-                        curve?.gainsDb,
-                        durationMs / 1000.0,
-                        GRAPH_POINTS,
-                        curve?.overBoost.orEmpty(),
-                    )
+                    if (enabled) {
+                        GainGraph.build(
+                            it.energies,
+                            curve?.gainsDb,
+                            durationMs / 1000.0,
+                            GRAPH_POINTS,
+                            curve?.overBoost.orEmpty(),
+                        )
+                    } else {
+                        GainGraph.unprocessed(it.energies, durationMs / 1000.0, GRAPH_POINTS)
+                    }
                 }.also { g -> graphCache = key to g }
         }
-        val settings = dspSettings.value
         _gainGraph.value = GainGraphState(
             graph = graph,
             history = history.snapshot(),
             position = if (durationMs > 0) (player.currentPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
-            targetLufs = settings.preset.params.targetLufs,
+            targetLufs = if (enabled) dspSettings.value.preset.params.targetLufs else null,
         )
     }
 
