@@ -21,6 +21,7 @@ import android.util.Log
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.analysis.AnalysisWorker
+import app.promezzo.analysis.WorkMembers
 import app.promezzo.dsp.GainCurve
 import app.promezzo.dsp.GainGraph
 import app.promezzo.dsp.GainHistory
@@ -189,6 +190,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             tracksById = tracks.associateBy { it.id.toString() }
             val albums = LibraryGrouping.groupIntoAlbums(tracks)
             val catalog = withContext(Dispatchers.Default) { LibraryCatalog.build(albums) }
+            WorkMembers.byWork = catalog.segmentsByAlbum.values.flatten()
+                .associate { p -> p.id to p.tracks.map { it.analysisTarget() } }
             _library.value = LibraryState.Loaded(albums, catalog)
             restoreQueue()
             controller?.let { publish(it) }

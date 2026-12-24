@@ -1,6 +1,8 @@
 package app.promezzo.dsp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -130,5 +132,37 @@ class LoudnessRangeTest {
             assertEquals(RangeStage.FINAL, curves[0]!!.stage)
             assertEquals(16.0, at(curves[0]!!.gainsDb, 60.0), 0.05)
         }
+    }
+
+    @Test
+    fun plan_usesTheWholeWork_whenOnlyOneMovementIsQueued() {
+        val quiet = LoudnessProfile(profile(120.0 to -40.0), true)
+        val loud = LoudnessProfile(profile(120.0 to -20.0), true)
+        val whole = GainPlanner.plan(listOf(quiet, loud), params, listOf("w", "w"))
+        val members = mapOf("w" to listOf(TrackLoudness(quiet), TrackLoudness(loud)))
+        val single = GainPlanner.plan(listOf(quiet), params, listOf("w"), members = members)[0]!!
+        assertEquals(RangeStage.FINAL, single.stage)
+        assertEquals(at(whole[0]!!.gainsDb, 60.0), at(single.gainsDb, 60.0), 1e-6)
+
+        // キューにない曲が未解析の間は、確定にしない
+        val pending = mapOf("w" to listOf(TrackLoudness(quiet), TrackLoudness(null)))
+        assertEquals(RangeStage.INITIAL, GainPlanner.plan(listOf(quiet), params, listOf("w"), members = pending)[0]!!.stage)
+        val failed = mapOf("w" to listOf(TrackLoudness(quiet), TrackLoudness(null, unavailable = true)))
+        assertEquals(RangeStage.FINAL, GainPlanner.plan(listOf(quiet), params, listOf("w"), members = failed)[0]!!.stage)
+    }
+
+    @Test
+    fun plan_reusesUnchangedWorks() {
+        val a = LoudnessProfile(crescendo, true)
+        val works = listOf("a", "b")
+        val cache = PlanCache()
+        fun plan(second: LoudnessProfile?, p: GainParams = params) =
+            GainPlanner.plan(listOf(LoudnessProfile(a.energies, true), second), p, works, cache = cache)
+
+        val first = plan(LoudnessProfile(profile(60.0 to -20.0), false))
+        val next = plan(LoudnessProfile(profile(90.0 to -20.0), false))
+        assertSame("作品 a は変わっていない", first[0], next[0])
+        assertEquals(900 - GainPlanner.PARTIAL_MARGIN_BLOCKS, next[1]!!.gainsDb.size)
+        assertNotSame("処理の強さを変えたら計算し直す", next[0], plan(null, Preset.HOME.params)[0])
     }
 }

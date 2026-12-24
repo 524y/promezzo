@@ -1,5 +1,32 @@
 package app.promezzo.dsp
 
+/** 作品の強弱を求めるための、1 曲の解析の状態。 */
+class TrackLoudness(
+    /** 解析結果（途中の結果も含む）。未解析なら null */
+    val profile: LoudnessProfile?,
+    /** 一定の間隔で解析した結果。まだなら null */
+    val sample: SampledLoudness? = null,
+    /** 解析できない曲か（待っても解析済みにならないので、除いて求める） */
+    val unavailable: Boolean = false,
+)
+
+/**
+ * 前回の計算結果。解析の途中結果が増えるたびにキュー全体を計算し直すので、入力が同じ部分は前回の結果を使う
+ * （キューが長いと、計算に時間がかかるため）。1 つのスレッドから順に使う。
+ */
+class PlanCache {
+    /** エネルギーの列は中身ではなく、同じ配列かどうかで比べる（FloatArray の equals） */
+    internal data class Key(
+        val energies: List<FloatArray>,
+        val complete: List<Boolean>,
+        val range: LoudnessRange,
+        val stage: RangeStage,
+        val params: GainParams,
+    )
+
+    internal var entries: Map<Key, List<GainCurve?>> = emptyMap()
+}
+
 /**
  * 事前解析の結果から、ゲイン曲線（100 ms ごとのゲイン、dB）を計算する。
  *
@@ -44,9 +71,12 @@ object GainPlanner {
     /**
      * @param tracks 曲ごとの解析結果。未解析の曲は null。
      * @param works 曲ごとの作品の ID。隣の曲と ID が違えば、そこで計算を区切る。null ならすべての曲をつなげる。
-     *   作品の弱い部分と強い部分は、ID が同じで隣り合う曲（作品）全体から求める。
+     *   作品の弱い部分と強い部分は、[members] の曲全体から求める。
      * @param unavailable 解析できない曲（解析に失敗した曲など）の位置。作品の弱い部分と強い部分は、残りの曲から求める。
      * @param samples 曲ごとの、一定の間隔で解析した結果。まだなら null（解析済みの曲では使わない）。
+     * @param members 作品の ID ごとの、作品のすべての曲。[tracks] に作品の一部の曲しかなくても、作品全体の強弱を使うため。
+     *   ない作品の強弱は、[tracks] の曲から求める。
+     * @param cache 前回の計算結果。今回使った分だけを残す。
      * @return 曲ごとのゲイン曲線。未解析の曲は null。未解析の曲や解析が途中の曲の後と、作品の境目では、別々に計算する。
      */
     fun plan(
@@ -55,9 +85,12 @@ object GainPlanner {
         works: List<String?>? = null,
         unavailable: Set<Int> = emptySet(),
         samples: List<SampledLoudness?>? = null,
+        members: Map<String, List<TrackLoudness>> = emptyMap(),
+        cache: PlanCache? = null,
     ): List<GainCurve?> {
         val result = arrayOfNulls<GainCurve>(tracks.size)
-        val ranges = workRanges(tracks, works, unavailable, samples)
+        val ranges = workRanges(tracks, works, unavailable, samples, members)
+        val used = HashMap<PlanCache.Key, List<GainCurve?>>()
         var start = 0
         while (start < tracks.size) {
             if (tracks[start] == null) {
@@ -73,23 +106,32 @@ object GainPlanner {
             }
             val run = tracks.subList(start, end).map { it!! }
             val (range, stage) = ranges[start]
-            val gains = planContinuous(concat(run.map { it.energies }), params, range)
-            var offset = 0
-            for ((k, t) in run.withIndex()) {
-                val n = t.energies.size
-                val usable = if (t.complete) n else maxOf(0, n - PARTIAL_MARGIN_BLOCKS)
-                if (usable > 0) {
-                    result[start + k] = GainCurve(
-                        gains.copyOfRange(offset, offset + usable),
-                        t.complete,
-                        stage,
-                    )
-                }
-                offset += n
-            }
+            val key = PlanCache.Key(run.map { it.energies }, run.map { it.complete }, range, stage, params)
+            val curves = used[key] ?: cache?.entries?.get(key) ?: planRun(run, params, range, stage)
+            used[key] = curves
+            curves.forEachIndexed { k, curve -> result[start + k] = curve }
             start = end
         }
+        cache?.entries = used
         return result.toList()
+    }
+
+    /** つながった曲（[run]）のゲイン曲線を計算し、曲ごとに分ける。 */
+    private fun planRun(
+        run: List<LoudnessProfile>,
+        params: GainParams,
+        range: LoudnessRange,
+        stage: RangeStage,
+    ): List<GainCurve?> {
+        val gains = planContinuous(concat(run.map { it.energies }), params, range)
+        var offset = 0
+        return run.map { t ->
+            val n = t.energies.size
+            val usable = if (t.complete) n else maxOf(0, n - PARTIAL_MARGIN_BLOCKS)
+            val from = offset
+            offset += n
+            if (usable > 0) GainCurve(gains.copyOfRange(from, from + usable), t.complete, stage) else null
+        }
     }
 
     /**
@@ -107,16 +149,19 @@ object GainPlanner {
         works: List<String?>?,
         unavailable: Set<Int>,
         samples: List<SampledLoudness?>?,
+        members: Map<String, List<TrackLoudness>>,
     ): List<Pair<LoudnessRange, RangeStage>> {
         val out = ArrayList<Pair<LoudnessRange, RangeStage>>(tracks.size)
         while (out.size < tracks.size) {
             val start = out.size
             var end = start + 1
             while (end < tracks.size && (works == null || works[end] == works[start])) end++
-            val group = (start until end).filter { it !in unavailable }
-            val (done, rest) = group.partition { tracks[it]?.complete == true }
-            val complete = done.map { tracks[it]!!.energies }
-            val sampled = rest.mapNotNull { samples?.get(it) }
+            val all = works?.get(start)?.let { members[it] }
+                ?: (start until end).map { TrackLoudness(tracks[it], samples?.get(it), it in unavailable) }
+            val group = all.filter { !it.unavailable }
+            val (done, rest) = group.partition { it.profile?.complete == true }
+            val complete = done.map { it.profile!!.energies }
+            val sampled = rest.mapNotNull { it.sample }
             val range = when {
                 group.isEmpty() || sampled.size < rest.size -> null
                 rest.isEmpty() -> LoudnessStats.range(concat(complete))

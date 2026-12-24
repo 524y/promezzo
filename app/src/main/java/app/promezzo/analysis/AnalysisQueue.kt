@@ -26,6 +26,7 @@ object AnalysisQueue {
      * @param inProgress 解析中の曲（なければ null）
      * @param works 曲ごとの作品の ID。再生中の曲と同じ作品の曲は、前の曲も含めて別の作品より先に解析する
      *   （作品の曲がすべて解析済みになるまで、作品全体の強弱を使う曲線を計算できないため）
+     * @param extra キューにない、作品の残りの曲（作品全体の強弱を求めるのに使う）。再生には使わないので最後に解析する
      * @param needsAnalysis 曲が未解析か（解析済みと、解析に失敗した曲は false）
      */
     fun <T : Any> plan(
@@ -33,14 +34,15 @@ object AnalysisQueue {
         currentIndex: Int,
         inProgress: T?,
         works: List<String?>? = null,
+        extra: List<T> = emptyList(),
         needsAnalysis: (T) -> Boolean,
     ): Plan<T> {
         val current = currentIndex.coerceIn(0, maxOf(0, targets.size - 1))
-        val inOrder = (current until targets.size) + (0 until current)
+        val inOrder = playOrder(targets.size, current)
         val work = workRange(targets.size, current, works)
         val (sameWork, others) = inOrder.partition { it in work }
         val order = sameWork + others
-        val pending = order.mapNotNull { targets.getOrNull(it) }
+        val pending = (order.mapNotNull { targets.getOrNull(it) } + extra)
             .distinct()
             .filter { it == inProgress || needsAnalysis(it) }
         return if (inProgress != null && pending.firstOrNull() == inProgress) {
@@ -48,6 +50,12 @@ object AnalysisQueue {
         } else {
             Plan(continueCurrent = false, pending = pending)
         }
+    }
+
+    /** キューの位置を、再生中の曲（[currentIndex]）から後ろへ、その後で前の曲の順に並べる。 */
+    fun playOrder(size: Int, currentIndex: Int): List<Int> {
+        val current = currentIndex.coerceIn(0, maxOf(0, size - 1))
+        return (current until size) + (0 until current)
     }
 
     /**

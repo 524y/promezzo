@@ -123,4 +123,18 @@ class AnalysisQueueTest {
         val p = AnalysisQueue.plan(album, 2, null, works) { true }
         assertEquals(AnalysisQueue.Plan(false, listOf("3", "4", "2", "5", "1")), p)
     }
+
+    @Test
+    fun tracksOutsideTheQueueComeLast() {
+        // 作品 b の曲 3 だけをキューに追加した。作品の残りの曲（2 と 4）は、キューの曲の後で解析する
+        val works = listOf("a", "b", "c")
+        val p = AnalysisQueue.plan(listOf("1", "3", "5"), 1, null, works, extra = listOf("2", "4")) { it != "4" }
+        assertEquals(AnalysisQueue.Plan(false, listOf("3", "5", "1", "2")), p)
+    }
+
+    @Test
+    fun playOrder_startsFromCurrent() {
+        assertEquals(listOf(2, 3, 0, 1), AnalysisQueue.playOrder(4, 2))
+        assertEquals(emptyList<Int>(), AnalysisQueue.playOrder(0, 0))
+    }
 }

@@ -68,9 +68,9 @@ object AnalysisRepository {
         }, "promezzo-analysis-head")
     }.asCoroutineDispatcher()
 
-    /** 読み込んだ結果のキャッシュ（直近の数アルバム分） */
+    /** 読み込んだ結果のキャッシュ（再生キューが長くても、計算のたびに読み直さない数にする。1 曲 10 分で約 24 KB） */
     private val memory = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 128
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 512
     }
 
     /** 解析中の曲の途中結果（前回より長い場合だけ更新する） */

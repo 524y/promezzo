@@ -7,10 +7,13 @@ import androidx.media3.common.Timeline
 import app.promezzo.analysis.AnalysisQueue
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.analysis.AnalysisTarget
+import app.promezzo.analysis.WorkMembers
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.GainCurve
 import app.promezzo.dsp.GainPlanner
+import app.promezzo.dsp.PlanCache
 import app.promezzo.dsp.SampledLoudness
+import app.promezzo.dsp.TrackLoudness
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,7 +21,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withContext
  * - その後、再生中の作品の全曲を一定の間隔で短く解析し、作品全体の強弱を推定する（通しの解析と並行して行う）。
  * - 1 曲の解析が終わるたび、処理の強さが変わるたびに、キュー全体のゲイン曲線を計算し直す。
  *   曲線は作品ごとに区切って計算する（作品の ID は MediaItem の extras の [EXTRA_WORK_ID]）。
+ * - 作品の強弱は、キューにない曲も含めて作品のすべての曲から求める（[WorkMembers]）。キューにない曲は最後に解析する。
  *
  * Player と解析の順番の状態はメインスレッド（[scope]）からだけ触る。解析と計算はバックグラウンドで行う。
  */
@@ -49,6 +52,11 @@ class CurveCoordinator(
     private var mediaIds: List<String> = emptyList()
     /** 現在のキューの曲の作品の ID（ゲイン曲線を作品の境目で区切る） */
     private var works: List<String?> = emptyList()
+    /** キューの曲の作品ごとの、作品のすべての曲（キューにない曲も含む） */
+    private var members: Map<String, List<AnalysisTarget>> = emptyMap()
+    /** 解析の結果がゲイン曲線に影響する曲の mediaId（キューの曲と [members] の曲） */
+    private var relevantIds: Set<String> = emptySet()
+    private val planCache = PlanCache()
     /** これから解析する曲（解析中の曲を含まない） */
     private var pending: List<AnalysisTarget> = emptyList()
     /** 解析中の曲 */
@@ -81,17 +89,21 @@ class CurveCoordinator(
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
             ) {
                 schedule()
+                // 同じ曲がキューに 2 回以上あると、どの位置の曲線を使うかが再生中の位置で変わる
+                if (mediaIds.size != mediaIds.toSet().size) replanRequests.tryEmit(Unit)
             }
         }
     }
 
     fun start() {
         player.addListener(listener)
-        scope.launch { replanRequests.collectLatest { replan() } }
+        // 計算の途中で次の要求が来ても中断しない（キューが長いと、いつまでも曲線が更新されなくなるため）。
+        // 計算中に来た要求は 1 つにまとめ、終わってからもう一度計算する
+        scope.launch { replanRequests.collect { replan() } }
         scope.launch { DspController.settings.collect { replanRequests.tryEmit(Unit) } }
         scope.launch {
             AnalysisRepository.analyzed.collect { id ->
-                if (targets.any { it?.mediaId == id }) replanRequests.tryEmit(Unit)
+                if (id in relevantIds) replanRequests.tryEmit(Unit)
             }
         }
         refresh()
@@ -120,20 +132,35 @@ class CurveCoordinator(
         works = (0 until player.mediaItemCount).map { i ->
             player.getMediaItemAt(i).mediaMetadata.extras?.getString(EXTRA_WORK_ID)
         }
+        // 同じ曲を 2 回解析しないよう、キューにある曲はキューの AnalysisTarget を使う
+        val inQueue = targets.filterNotNull().associateBy { it.mediaId }
+        val byWork = WorkMembers.byWork
+        members = works.filterNotNull().distinct().mapNotNull { work ->
+            byWork[work]?.let { tracks -> work to tracks.map { inQueue[it.mediaId] ?: it } }
+        }.toMap()
+        relevantIds = inQueue.keys + members.values.flatten().map { it.mediaId }
         replanRequests.tryEmit(Unit)
         schedule()
     }
 
-    /** 再生中の曲と同じ作品、その他の曲の順に（それぞれ再生中の曲から後ろへ、その後で前の曲を）解析するよう、解析の順番を決め直す。 */
+    /**
+     * 再生中の曲と同じ作品、その他の曲の順に（それぞれ再生中の曲から後ろへ、その後で前の曲を）解析するよう、
+     * 解析の順番を決め直す。作品の曲のうちキューにない曲は最後に解析する。
+     */
     private fun schedule() {
         val queue = targets
         val queueWorks = works
         val current = player.currentMediaItemIndex
+        val currentMembers = queueWorks.getOrNull(current)?.let { members[it] }.orEmpty()
+        val extra = AnalysisQueue.playOrder(queue.size, current)
+            .mapNotNull { queueWorks[it] }.distinct()
+            .flatMap { members[it].orEmpty() }
+            .minus(queue.filterNotNull().toSet())
         scheduleJob?.cancel()
         scheduleJob = scope.launch {
-            val unanalyzed = queue.filterNotNull().filter { AnalysisRepository.needsAnalysis(it) }.toSet()
+            val unanalyzed = (queue.filterNotNull() + extra).filter { AnalysisRepository.needsAnalysis(it) }.toSet()
             // ここから先は中断せずにメインスレッドで実行するので、inProgress は解析のジョブと矛盾しない
-            val plan = AnalysisQueue.plan(queue, current, inProgress, queueWorks) { it in unanalyzed }
+            val plan = AnalysisQueue.plan(queue, current, inProgress, queueWorks, extra) { it in unanalyzed }
             pending = plan.pending
             val fullTarget = if (plan.continueCurrent) inProgress else plan.pending.firstOrNull()
             if (!plan.continueCurrent) {
@@ -145,18 +172,24 @@ class CurveCoordinator(
                 queue, current, fullTarget, { it in unanalyzed }, AnalysisRepository::partialBlocks,
             )
             scheduleHead(queue.getOrNull(current), head)
-            scheduleSampling(queue, current, queueWorks)
+            scheduleSampling(queue, current, queueWorks, currentMembers)
         }
     }
 
     /**
-     * 再生中の作品の曲を、再生中の曲から順に一定の間隔で解析する。再生中の曲と次の曲の頭の解析が済んでから始める。
+     * 再生中の作品の曲（[workMembers]。キューにない曲も含む）を、再生中の曲から順に一定の間隔で解析する。
+     * 再生中の曲と次の曲の頭の解析が済んでから始める。
      * 同じ作品をすでに解析中なら、そのまま続ける。
      */
-    private fun scheduleSampling(queue: List<AnalysisTarget?>, current: Int, queueWorks: List<String?>) {
+    private fun scheduleSampling(
+        queue: List<AnalysisTarget?>,
+        current: Int,
+        queueWorks: List<String?>,
+        workMembers: List<AnalysisTarget>,
+    ) {
         val order = if (current in queue.indices) {
             val work = AnalysisQueue.workRange(queue.size, current, queueWorks)
-            ((current..work.last) + (work.first until current)).mapNotNull { queue[it] }.distinct()
+            (((current..work.last) + (work.first until current)).mapNotNull { queue[it] } + workMembers).distinct()
         } else {
             emptyList()
         }
@@ -226,6 +259,8 @@ class CurveCoordinator(
         val current = targets
         val currentWorks = works
         val currentIds = mediaIds
+        val currentMembers = members
+        val order = AnalysisQueue.playOrder(current.size, player.currentMediaItemIndex)
         val settings = DspController.settings.value
         val (curves, unavailableIds) = withContext(Dispatchers.Default) {
             val profiles = current.map { target -> target?.let { AnalysisRepository.loadProfile(it) } }
@@ -238,17 +273,30 @@ class CurveCoordinator(
                 currentWorks,
                 unavailable,
                 current.map { target -> target?.let { AnalysisRepository.sampled(it) } },
+                currentMembers.mapValues { (_, tracks) ->
+                    tracks.map {
+                        TrackLoudness(
+                            AnalysisRepository.loadProfile(it),
+                            AnalysisRepository.sampled(it),
+                            AnalysisRepository.hasFailed(it),
+                        )
+                    }
+                },
+                planCache,
             )
             val curves = buildMap<String, GainCurve> {
-                for ((i, curve) in planned.withIndex()) {
+                // 同じ曲が 2 回以上あるときは、これから先に再生する位置の曲線を使う（前の曲とのつながりが位置で違う）
+                for (i in order) {
                     val id = current[i]?.mediaId ?: continue
-                    if (curve != null) put(id, curve)
+                    planned[i]?.let { if (id !in this) put(id, it) }
                 }
             }
             // 解析に失敗しても、途中までの曲線は使わない（途中で終わり、その先の曲線ができないため）
             val ids = unavailable.mapTo(HashSet()) { currentIds[it] }
             (curves - ids) to ids
         }
+        // 計算中にキューが変わっていたら、前のキューの曲線は使わない（refresh が次の計算を要求している）
+        if (current !== targets) return
         chain.hold.unavailable = unavailableIds
         chain.curves = curves
     }
