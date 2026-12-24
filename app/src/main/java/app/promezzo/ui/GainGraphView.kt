@@ -50,7 +50,7 @@ private const val GAIN_MAX = 18f
  *
  * 音量は元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）を描く。
  * 処理の強さがオフのときは、処理後の音量が元の音量に重なり、ゲイン曲線は 0 dB になる。目標は出さない。
- * 未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
+ * 実際にかけたゲインは、再生位置までの部分だけを描く。未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
  */
 @Composable
 fun GainGraphView(
@@ -154,7 +154,10 @@ fun GainGraphView(
             clipRect {
                 drawHorizontal(y(0f), guideColor, dashed = true)
                 state.zoomGraph?.let { drawSeries(it.gainDb, zoom, curveColor, ::y) }
-                drawSeries(state.history, zoom, outputColor, ::y)
+                // 位置を戻したときに、これから再生する部分に前回の記録を出さないよう、再生位置までを描く
+                clipRect(right = (size.width * zoom.toX(position)).coerceIn(0f, size.width)) {
+                    drawSeries(state.history, zoom, outputColor, ::y)
+                }
                 drawVertical(position, zoom, playheadColor, dashed = false)
             }
         }

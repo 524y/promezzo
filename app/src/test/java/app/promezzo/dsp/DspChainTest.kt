@@ -3,6 +3,7 @@ package app.promezzo.dsp
 import app.promezzo.dsp.TestSignals.processInChunks
 import app.promezzo.dsp.TestSignals.sine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -82,6 +83,24 @@ class DspChainTest {
             val peak = (output.size - 960 until output.size).maxOf { abs(output[it]) }
             assertEquals("${step * 0.5} 秒後", -40.0 + 4.5 * step, 20 * log10(peak.toDouble()), 0.2)
         }
+    }
+
+    @Test
+    fun applied_reportsPositionAndGainIncludingTheFade() {
+        val chain = chain(enabled = false, "1" to flat(18f))
+        chain.setPosition("1", 10_000_000)
+        processInChunks(chain, quiet(1.0), 2)
+        assertEquals("1", chain.applied!!.mediaId)
+        assertEquals(11_000.0, chain.applied!!.positionMs.toDouble(), 2.0)
+        assertEquals("処理なしでは 0 dB", 0.0, chain.applied!!.gainDb, 1e-6)
+        chain.enabled = true
+        processInChunks(chain, quiet(1.0), 2)
+        assertEquals("切り替えの途中", 9.0, chain.applied!!.gainDb, 0.1)
+        processInChunks(chain, quiet(1.5), 2)
+        assertEquals(18.0, chain.applied!!.gainDb, 1e-3)
+        // シークの後は、次のバッファを処理するまで前の位置の値を出さない
+        chain.flush()
+        assertNull(chain.applied)
     }
 
     @Test

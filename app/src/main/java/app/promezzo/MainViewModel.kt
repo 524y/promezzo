@@ -95,7 +95,7 @@ enum class CurveNotice(val text: String) {
  * @param history 実際にかけたゲインの記録（曲全体）
  * @param durationMs 曲の長さ。わからなければ 0
  * @param targetLufs 目標ラウドネス。処理の強さがオフのときは null
- * @param gainDb 実際にかけているゲインの現在値（一時停止中は止める前の値）。この曲をまだ再生していなければ null
+ * @param gainDb 実際にかけているゲインの現在値（一時停止中は止める前の値）。シークの直後などで、まだわからなければ null
  */
 class GainGraphState(
     val graph: GainGraph? = null,
@@ -372,9 +372,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var graphCache: Pair<GraphKey, Pair<GainGraph, GainGraph>>? = null
 
-    /** 最後に記録した曲とゲイン */
-    private var lastGain: Pair<String, Double>? = null
-
     /** 実際のゲインを記録し、グラフを更新する。 */
     private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?, record: Boolean) {
         val chain = DspController.chain
@@ -384,12 +381,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val enabled = chain.enabled
-        val actual = if (enabled) chain.appliedGainDb else 0.0
-        if (record) {
-            history.record(mediaId, player.currentPosition, durationMs, actual)
-            lastGain = mediaId to actual
-        }
-        val gainNow = lastGain?.takeIf { (id, _) -> id == mediaId }?.let { (_, db) -> if (enabled) db else 0.0 }
+        // 自動で次の曲に進むときは、Player の曲が変わる前に、次の曲の処理が始まっている
+        val applied = chain.applied?.takeIf { it.mediaId == mediaId }
+        if (record && applied != null) history.record(mediaId, applied.positionMs, durationMs, applied.gainDb)
+        // 一時停止中にオフにしたときは、処理が進まず applied が前の値のままなので、0 にする
+        val gainNow = if (!enabled && !player.isPlaying) 0.0 else applied?.gainDb
 
         // 通しのグラフと、拡大表示用の細かいグラフ
         val graphs = profile?.let {

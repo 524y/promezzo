@@ -5,6 +5,14 @@ import kotlin.math.log10
 import kotlin.math.pow
 
 /**
+ * 実際にかけたゲインと、それをかけた位置（表示用）。値の組がずれないよう、1 つのオブジェクトで渡す。
+ *
+ * @property positionMs 曲の中の位置。先のバッファを処理しているので、聞こえている位置より少し先になる
+ * @property gainDb 処理あり/なしの切り替えの途中なら、途中のゲイン。処理なしなら 0
+ */
+class AppliedGain(val mediaId: String, val positionMs: Long, val gainDb: Double)
+
+/**
  * 再生中の音声に適用する処理の全体（ゲイン曲線 → リミッター）と、処理あり/なしの切り替え。
  *
  * 切り替えは処理の再構成をせず、処理した音と元の音を [CROSSFADE_SECONDS] かけてクロスフェードする。
@@ -34,7 +42,12 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
 
     private val curveGain = CurveGain()
 
-    /** 実際にかけているゲイン（dB）。表示用。 */
+    /** 最後に処理したバッファの終わりの位置とゲイン。シークの後、次のバッファを処理するまでは null。 */
+    @Volatile
+    var applied: AppliedGain? = null
+        private set
+
+    /** ゲイン曲線によるゲイン（dB）。処理なしのときも求めている値。 */
     @Volatile
     var appliedGainDb: Double = 0.0
         private set
@@ -55,6 +68,9 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
 
     /** リミッターのゲイン（dB、0 以下）。表示用。 */
     val limiterGainDb: Double get() = limiter.gainDb
+
+    /** 処理しているバッファの曲。再生スレッドからだけ使う */
+    private var mediaId: String? = null
 
     private var sampleRate = 0
     private var channelCount = 0
@@ -99,11 +115,11 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
     }
 
     override fun setPosition(mediaId: String, positionUs: Long) {
+        this.mediaId = mediaId
         curveGain.set(mediaId, curves[mediaId], positionUs)
     }
 
     override fun process(samples: FloatArray, frameCount: Int) {
-        val target = if (enabled) 1f else 0f
         val n = frameCount * channelCount
 
         // 元の音を残してから処理する
@@ -112,7 +128,15 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
         applyGain(samples, frameCount)
         limiter.process(samples, frameCount)
         delayDry(n)
+        mixDry(samples, frameCount)
+        // 切り替えの途中のゲインは、dB で mix 倍になる（wetRatio）
+        applied = mediaId?.let { AppliedGain(it, (curveGain.positionSeconds * 1000).toLong(), appliedGainDb * mix) }
+    }
 
+    /** 処理した音に、切り替えの進み具合に応じて元の音（[dry]）を混ぜる。 */
+    private fun mixDry(samples: FloatArray, frameCount: Int) {
+        val target = if (enabled) 1f else 0f
+        val n = frameCount * channelCount
         if (mix == target && mix == 1f) return
         if (mix == target && mix == 0f) {
             System.arraycopy(dry, 0, samples, 0, n)
@@ -188,6 +212,7 @@ class DspChain(enabled: Boolean = true) : FloatProcessor {
 
     override fun flush() {
         hold.release()
+        applied = null
         limiter.flush()
         dryDelay.fill(0f)
         dryDelayPos = 0
