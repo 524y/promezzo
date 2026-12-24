@@ -93,7 +93,6 @@ enum class CurveNotice(val text: String) {
  * @param graph 事前解析の結果とゲイン曲線から作った、通しのグラフ。未解析なら null
  * @param zoomGraph [graph] と同じ内容で、拡大表示のために曲全体を細かく分けたもの
  * @param history 実際にかけたゲインの記録（曲全体）
- * @param positionMs 再生位置
  * @param durationMs 曲の長さ。わからなければ 0
  * @param targetLufs 目標ラウドネス。処理の強さがオフのときは null
  * @param gainDb 実際にかけているゲインの現在値（一時停止中は止める前の値）。この曲をまだ再生していなければ null
@@ -102,7 +101,6 @@ class GainGraphState(
     val graph: GainGraph? = null,
     val zoomGraph: GainGraph? = null,
     val history: FloatArray = FloatArray(0),
-    val positionMs: Long = 0,
     val durationMs: Long = 0,
     val targetLufs: Double? = null,
     val gainDb: Double? = null,
@@ -413,7 +411,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             graph = graphs?.first,
             zoomGraph = graphs?.second,
             history = history.snapshot(),
-            positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = durationMs,
             targetLufs = if (enabled) dspSettings.value.preset.params.targetLufs else null,
             gainDb = gainNow,

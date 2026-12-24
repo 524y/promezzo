@@ -489,10 +489,14 @@ private fun NowPlayingBar(
                 }
             }
             if (showDetails) {
+                // シークバーの操作中は、移動先の位置の周辺を拡大する。gainGraph は一定の間隔でしか更新されないので、
+                // シークの直後に前の位置へ戻って見えないよう、位置は state のものを使う
+                val shownMs = dragValue?.let { (it * duration).toLong() } ?: state.positionMs
                 GainGraphView(
                     gainGraph,
-                    window = inspectedMs?.let { ZoomWindow.centeredAt(it, gainGraph.durationMs) }
-                        ?: ZoomWindow.aroundPlayhead(gainGraph.positionMs, gainGraph.durationMs),
+                    positionMs = shownMs,
+                    window = inspectedMs?.takeIf { dragValue == null }?.let { ZoomWindow.centeredAt(it, gainGraph.durationMs) }
+                        ?: ZoomWindow.aroundPlayhead(shownMs, gainGraph.durationMs),
                     onInspect = if (state.showsPause) null else { ms -> inspectedMs = ms },
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )

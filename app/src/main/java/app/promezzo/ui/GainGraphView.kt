@@ -41,7 +41,7 @@ private const val GAIN_MIN = -12f
 private const val GAIN_MAX = 18f
 
 /**
- * 再生中の曲の音量とゲインのグラフ。通しと拡大の 2 段で、縦線が再生位置。
+ * 再生中の曲の音量とゲインのグラフ。通しと拡大の 2 段で、縦線が再生位置（[positionMs]。シークバーの操作中は移動先の位置）。
  *
  * - 通し：曲全体の音量。拡大している範囲を枠で示す。タップか左右のスワイプで、指の位置を拡大する
  * - 拡大：[window] の範囲の音量と、ゲイン（ゲイン曲線と、実際にかけたゲインの記録）。0 dB の線を引く。左右のスワイプで範囲を前後に送る
@@ -53,7 +53,13 @@ private const val GAIN_MAX = 18f
  * 未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
  */
 @Composable
-fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
+fun GainGraphView(
+    state: GainGraphState,
+    positionMs: Long,
+    window: ZoomWindow,
+    onInspect: ((Long) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val inputColor = colors.onSurfaceVariant.copy(alpha = 0.45f)
     val outputColor = colors.primary
@@ -63,7 +69,7 @@ fun GainGraphView(state: GainGraphState, window: ZoomWindow, onInspect: ((Long) 
     val windowColor = colors.secondary
     val graph = state.graph
     val duration = state.durationMs.coerceAtLeast(1).toFloat()
-    val position = state.positionMs / duration
+    val position = positionMs / duration
     val whole = Span(0f, 1f)
     val zoom = Span(window.startMs / duration, window.endMs / duration)
 
