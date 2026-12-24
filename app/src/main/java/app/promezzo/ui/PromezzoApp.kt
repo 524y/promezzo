@@ -521,7 +521,7 @@ private fun NowPlayingBar(
     }
 }
 
-/** 処理の強さ 0〜4 の選択と、詳細の表示の切り替え。 */
+/** 処理の強さ（オフ・弱・強）の選択と、詳細の表示の切り替え。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LevelSelector(
@@ -540,7 +540,7 @@ private fun LevelSelector(
                     shape = SegmentedButtonDefaults.itemShape(index, levels.size),
                     icon = {},
                 ) {
-                    Text("$level")
+                    Text(ProcessingLevel.label(level))
                 }
             }
         }
@@ -551,13 +551,13 @@ private fun LevelSelector(
             )
         }
     }
-    // 選んでいる段階の場面と値
+    // 選んでいる段階の値
     val preset = ProcessingLevel.presetOf(settings.level)
     Text(
         if (preset == null) {
-            "0 オフ ・ 処理なしで再生"
+            "処理なしで再生"
         } else {
-            "${settings.level} ${preset.label} ・ 目標 ${formatLufs(preset.params.targetLufs)} ・ 幅 ${preset.params.rangeLu.toInt()} LU ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
+            "目標 ${formatLufs(preset.params.targetLufs)} ・ 幅 ${preset.params.rangeLu.toInt()} LU ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
         },
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

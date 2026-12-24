@@ -10,28 +10,26 @@ class ProcessingLevelTest {
 
     @Test
     fun levels_mapToPresetsInOrder() {
-        assertEquals(0..4, ProcessingLevel.all)
-        assertEquals(listOf("オフ", "自宅", "カフェ", "歩行", "電車"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
-        assertEquals(1, ProcessingLevel.of(true, Preset.HOME))
-        assertEquals(3, ProcessingLevel.of(true, Preset.WALK))
-        assertEquals(0, ProcessingLevel.of(false, Preset.TRAIN))
+        assertEquals(listOf("オフ", "弱", "強"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
+        assertEquals(1, ProcessingLevel.of(true, Preset.LOW))
+        assertEquals(2, ProcessingLevel.of(true, Preset.HIGH))
+        assertEquals(0, ProcessingLevel.of(false, Preset.HIGH))
     }
 
     @Test
-    fun midPreset_liesBetweenHomeAndWalk() {
-        val mid = Preset.MID.params
-        assertTrue(mid.targetLufs > Preset.HOME.params.targetLufs && mid.targetLufs < Preset.WALK.params.targetLufs)
-        assertTrue(mid.maxBoostDb > Preset.HOME.params.maxBoostDb && mid.maxBoostDb < Preset.WALK.params.maxBoostDb)
+    fun fromStoredName_mapsFormerPresets() {
+        for (preset in Preset.entries) assertEquals(preset, Preset.fromStoredName(preset.name))
+        for (name in listOf("HOME", "MID", "WALK", null)) assertEquals(Preset.LOW, Preset.fromStoredName(name))
+        assertEquals(Preset.HIGH, Preset.fromStoredName("TRAIN"))
     }
 
     @Test
     fun withLevel_offKeepsPreset_andReturnsToIt() {
-        val walk = DspSettings(preset = Preset.WALK, enabled = true)
-        val off = walk.withLevel(0)
+        val off = DspSettings(preset = Preset.HIGH, enabled = true).withLevel(0)
         assertFalse(off.enabled)
-        assertEquals(Preset.WALK, off.preset)
+        assertEquals(Preset.HIGH, off.preset)
         assertEquals(0, off.level)
-        assertEquals(Preset.TRAIN, off.withLevel(4).preset)
-        assertTrue(off.withLevel(4).enabled)
+        assertEquals(Preset.LOW, off.withLevel(1).preset)
+        assertTrue(off.withLevel(1).enabled)
     }
 }

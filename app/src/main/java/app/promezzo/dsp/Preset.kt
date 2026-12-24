@@ -10,26 +10,28 @@ data class GainParams(
     val rangeLu: Double = 12.0,
 )
 
-/** 聴く場面に合わせた処理の強さ。画面では処理の強さ 1〜4 として選ぶ（[ProcessingLevel]）。 */
+/** 処理の強さ。画面では「弱」「強」として選ぶ（[ProcessingLevel]）。 */
 enum class Preset(val label: String, val params: GainParams) {
-    /** 1：静かな室内。弱音を少しだけ持ち上げる。 */
-    HOME("自宅", GainParams(targetLufs = -23.0, maxBoostDb = 6.0, rangeLu = 20.0)),
+    /** 弱音をほどほどに持ち上げ、強弱の差を残す。 */
+    LOW("弱", GainParams(targetLufs = -19.0, maxBoostDb = 11.0, rangeLu = 14.0)),
 
-    /** 2：カフェなど、話し声や BGM がある室内。自宅と歩行の中間の強さ。 */
-    MID("カフェ", GainParams(targetLufs = -20.5, maxBoostDb = 9.0, rangeLu = 16.0)),
+    /** 騒音の大きい場所でも聞こえるように、弱音を大きく持ち上げる。 */
+    HIGH("強", GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)),
+    ;
 
-    /** 3：屋外を歩きながら。 */
-    WALK("歩行", GainParams(targetLufs = -18.0, maxBoostDb = 12.0, rangeLu = 12.0)),
-
-    /** 4：電車の中など騒音の大きい場所。弱音を大きく持ち上げる。 */
-    TRAIN("電車", GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)),
+    companion object {
+        /** 保存した名前のプリセット。4 段階だったときの名前は、値の近いほうに読み替える。 */
+        fun fromStoredName(name: String?): Preset = when (name) {
+            HIGH.name, "TRAIN" -> HIGH
+            else -> LOW // LOW、以前の HOME・MID・WALK、未保存
+        }
+    }
 }
 
 /**
- * 処理の強さ 0〜4。0 は処理なし（A/B 切替の B）、1〜4 は [Preset] の順。
+ * 処理の強さの段階：0 オフ（処理なし、A/B 切替の B）、1 弱、2 強（[Preset] の順）。
  *
- * 設定は従来どおり「処理あり/なし」と「プリセット」で持ち、0 にしてもプリセットは残す
- * （0 から戻すときに前の強さに戻せるように）。
+ * 設定は「処理あり/なし」と「プリセット」で持ち、オフにしてもプリセットは残す。
  */
 object ProcessingLevel {
     const val OFF = 0
@@ -38,9 +40,9 @@ object ProcessingLevel {
 
     fun of(enabled: Boolean, preset: Preset): Int = if (enabled) preset.ordinal + 1 else OFF
 
-    /** 段階のプリセット。0 は null。 */
+    /** 段階のプリセット。オフは null。 */
     fun presetOf(level: Int): Preset? = if (level == OFF) null else Preset.entries[level - 1]
 
-    /** 場面の名前（0 は「オフ」）。 */
+    /** 画面に表示する名前。 */
     fun label(level: Int): String = presetOf(level)?.label ?: "オフ"
 }

@@ -10,13 +10,13 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** 音声処理の設定。 */
 data class DspSettings(
-    val preset: Preset = Preset.WALK,
+    val preset: Preset = Preset.LOW,
     val enabled: Boolean = true,
 ) {
-    /** 処理の強さ 0〜4（[ProcessingLevel]） */
+    /** 処理の強さの段階（[ProcessingLevel]） */
     val level: Int get() = ProcessingLevel.of(enabled, preset)
 
-    /** 処理の強さを変えた設定。0 にしてもプリセットは残す。 */
+    /** 処理の強さを変えた設定。オフにしてもプリセットは残す。 */
     fun withLevel(level: Int): DspSettings {
         val preset = ProcessingLevel.presetOf(level) ?: return copy(enabled = false)
         return copy(enabled = true, preset = preset)
@@ -46,9 +46,7 @@ object DspController {
         if (initialized) return
         initialized = true
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val preset = prefs.getString(KEY_PRESET, null)
-            ?.let { name -> Preset.entries.find { it.name == name } }
-            ?: Preset.WALK
+        val preset = Preset.fromStoredName(prefs.getString(KEY_PRESET, null))
         apply(DspSettings(preset, prefs.getBoolean(KEY_ENABLED, true)))
     }
 

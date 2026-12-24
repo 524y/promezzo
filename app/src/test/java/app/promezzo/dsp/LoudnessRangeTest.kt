@@ -9,7 +9,7 @@ import kotlin.math.pow
 
 class LoudnessRangeTest {
 
-    /** 電車と同じ目標と最大ブースト、幅 8 LU */
+    /** 「強」と同じ値 */
     private val params = GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)
 
     private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()
@@ -163,6 +163,6 @@ class LoudnessRangeTest {
         val next = plan(LoudnessProfile(profile(90.0 to -20.0), false))
         assertSame("作品 a は変わっていない", first[0], next[0])
         assertEquals(900 - GainPlanner.PARTIAL_MARGIN_BLOCKS, next[1]!!.gainsDb.size)
-        assertNotSame("処理の強さを変えたら計算し直す", next[0], plan(null, Preset.HOME.params)[0])
+        assertNotSame("処理の強さを変えたら計算し直す", next[0], plan(null, Preset.LOW.params)[0])
     }
 }

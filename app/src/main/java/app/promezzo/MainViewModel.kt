@@ -95,7 +95,7 @@ enum class CurveNotice(val text: String) {
  * @param history 実際にかけたゲインの記録（曲全体）
  * @param positionMs 再生位置
  * @param durationMs 曲の長さ。わからなければ 0
- * @param targetLufs 目標ラウドネス。処理の強さが 0 のときは null
+ * @param targetLufs 目標ラウドネス。処理の強さがオフのときは null
  * @param gainDb 実際にかけているゲインの現在値（一時停止中は止める前の値）。この曲をまだ再生していなければ null
  */
 class GainGraphState(
@@ -395,7 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // 通しのグラフと、拡大表示用の細かいグラフ
         val graphs = profile?.let {
-            // 処理の強さが 0 でも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
+            // 処理の強さがオフでも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
             val curve = if (enabled) chain.curves[mediaId] else null
             val key = GraphKey(mediaId, it.energies.size, enabled, curve, durationMs)
             graphCache?.takeIf { (k, _) -> k == key }?.second
@@ -420,7 +420,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    /** 処理の強さ 0〜4 を選ぶ（0 は処理なし）。 */
+    /** 処理の強さを選ぶ（[level] は ProcessingLevel の段階）。 */
     fun setLevel(level: Int) =
         DspController.update(getApplication(), dspSettings.value.withLevel(level))
 
