@@ -70,8 +70,6 @@ import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
-import app.promezzo.resume.ResumePoint
-import app.promezzo.resume.ResumeRules
 
 /** 一覧の上部のタブ */
 private enum class LibraryTab(val label: String) { COMPOSERS("作曲家"), ALBUMS("アルバム") }
@@ -86,7 +84,6 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspMeter by viewModel.dspMeter.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
-    val resumePoints by viewModel.resumePoints.collectAsStateWithLifecycle()
     val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -177,28 +174,19 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 openAlbum,
                                 state.catalog.segmentsByAlbum[openAlbum.key].orEmpty(),
                                 analyzed,
-                                resumePoints,
                                 onPlay = { index -> viewModel.play(openAlbum, index) },
-                                onResume = { point -> viewModel.resume(openAlbum, point) },
                             )
                         } else {
-                            val inProgress = remember(state.catalog, resumePoints) {
-                                state.albums.filterTo(HashSet()) { album ->
-                                    state.catalog.segmentsByAlbum[album.key].orEmpty().any { it.id in resumePoints }
-                                }.mapTo(HashSet()) { it.key }
-                            }
-                            AlbumList(state.albums, albumListState, analyzed, inProgress, onOpen = { openAlbumKey = it.key })
+                            AlbumList(state.albums, albumListState, analyzed, onOpen = { openAlbumKey = it.key })
                         }
                     LibraryTab.COMPOSERS -> when {
                         performance != null -> MovementList(
                             performance,
                             analyzed,
-                            resumePoints[performance.id],
                             onPlay = { index -> viewModel.play(performance, index) },
-                            onResume = { point -> viewModel.resume(performance, point) },
                         )
-                        work != null -> PerformanceList(work, analyzed, resumePoints, onOpen = { performanceId = it.id })
-                        composer != null -> WorkList(composer.works, workListState, analyzed, resumePoints, onOpen = { w ->
+                        work != null -> PerformanceList(work, analyzed, onOpen = { performanceId = it.id })
+                        composer != null -> WorkList(composer.works, workListState, analyzed, onOpen = { w ->
                             workKey = w.key
                             // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
                             performanceId = w.performances.singleOrNull()?.id
@@ -233,7 +221,6 @@ private fun AlbumList(
     albums: List<Album>,
     listState: LazyListState,
     analyzed: Set<String>,
-    inProgress: Set<String>,
     onOpen: (Album) -> Unit,
 ) {
     if (albums.isEmpty()) {
@@ -259,7 +246,6 @@ private fun AlbumList(
                         )
                         Text(
                             listOfNotNull(
-                                if (album.key in inProgress) IN_PROGRESS_LABEL else null,
                                 AudioFormatLabel.summary(album.tracks),
                                 analysisLabel(album.tracks, analyzed),
                             ).joinToString(" ・ "),
@@ -283,9 +269,7 @@ private fun AlbumDetail(
     album: Album,
     works: List<Performance>,
     analyzed: Set<String>,
-    resumePoints: Map<String, ResumePoint>,
     onPlay: (Int) -> Unit,
-    onResume: (ResumePoint) -> Unit,
 ) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
     val first = album.tracks.first()
@@ -315,11 +299,6 @@ private fun AlbumDetail(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-            }
-            // アルバムの作品のうち、最後に聴いていた作品の続き
-            ResumeRules.latest(resumePoints, works.map { it.id })?.second?.let { point ->
-                val track = album.tracks.find { it.id.toString() == point.mediaId }
-                if (track != null) ResumeButton(movementNames[track.id] ?: track.title, point) { onResume(point) }
             }
             HorizontalDivider()
         }

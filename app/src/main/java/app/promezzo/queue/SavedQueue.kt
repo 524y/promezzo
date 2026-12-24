@@ -1,4 +1,4 @@
-package app.promezzo.resume
+package app.promezzo.queue
 
 /** 保存した再生キューの 1 曲。[workId] は作品の ID（[app.promezzo.playback.EXTRA_WORK_ID]）。 */
 data class SavedItem(val mediaId: String, val workId: String?)

@@ -25,7 +25,6 @@ import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.ComposerWorks
 import app.promezzo.library.Performance
 import app.promezzo.library.Work
-import app.promezzo.resume.ResumePoint
 
 /** 作曲家の表示名（わからない場合は「作曲家不明」）。 */
 fun ComposerWorks.title(): String = composer?.displayName ?: "作曲家不明"
@@ -54,7 +53,6 @@ fun WorkList(
     works: List<Work>,
     listState: LazyListState,
     analyzed: Set<String>,
-    resumePoints: Map<String, ResumePoint>,
     onOpen: (Work) -> Unit,
 ) {
     LazyColumn(state = listState) {
@@ -74,10 +72,7 @@ fun WorkList(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        StatusLine(
-                            analysisLabel(work.performances.flatMap { it.tracks }, analyzed),
-                            inProgress = work.performances.any { it.id in resumePoints },
-                        )
+                        StatusLine(analysisLabel(work.performances.flatMap { it.tracks }, analyzed))
                     }
                 },
             ) {
@@ -92,7 +87,6 @@ fun WorkList(
 fun PerformanceList(
     work: Work,
     analyzed: Set<String>,
-    resumePoints: Map<String, ResumePoint>,
     onOpen: (Performance) -> Unit,
 ) {
     LazyColumn {
@@ -110,7 +104,7 @@ fun PerformanceList(
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                         )
-                        StatusLine(analysisLabel(p.tracks, analyzed), inProgress = p.id in resumePoints)
+                        StatusLine(analysisLabel(p.tracks, analyzed))
                     }
                 },
             ) {
@@ -126,9 +120,7 @@ fun PerformanceList(
 fun MovementList(
     performance: Performance,
     analyzed: Set<String>,
-    resumePoint: ResumePoint?,
     onPlay: (Int) -> Unit,
-    onResume: (ResumePoint) -> Unit,
 ) {
     val first = performance.tracks.first()
     LazyColumn {
@@ -152,10 +144,6 @@ fun MovementList(
                     )
                 }
             }
-            val resumeIndex = resumePoint?.let { p -> performance.tracks.indexOfFirst { it.id.toString() == p.mediaId } } ?: -1
-            if (resumePoint != null && resumeIndex >= 0) {
-                ResumeButton(performance.segment.movements[resumeIndex], resumePoint) { onResume(resumePoint) }
-            }
             HorizontalDivider()
         }
         itemsIndexed(performance.tracks, key = { _, t -> t.id }) { index, track ->
@@ -172,18 +160,8 @@ fun MovementList(
     }
 }
 
-/** 一覧の項目の、解析の状態と聴きかけの印の行。 */
+/** 一覧の項目の、解析の状態の行。 */
 @Composable
-private fun StatusLine(analysis: String, inProgress: Boolean) {
-    Row {
-        if (inProgress) {
-            Text(
-                IN_PROGRESS_LABEL,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(" ・ ", style = MaterialTheme.typography.labelSmall)
-        }
-        Text(analysis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun StatusLine(analysis: String) {
+    Text(analysis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -33,10 +33,7 @@ import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
-import app.promezzo.resume.QueueStore
-import app.promezzo.resume.ResumePoint
-import app.promezzo.resume.ResumeRules
-import app.promezzo.resume.ResumeStore
+import app.promezzo.queue.QueueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,9 +129,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val history = GainHistory(GRAPH_POINTS)
 
-    /** 作品の演奏ごとの、続きから再生する位置 */
-    val resumePoints: StateFlow<Map<String, ResumePoint>> = ResumeStore.points
-
     private val _analyzedIds = MutableStateFlow<Set<String>>(emptySet())
 
     /** 解析が終わって保存されている曲の mediaId（一覧の解析済みの印に使う） */
@@ -164,7 +158,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         DspController.init(application)
         AnalysisRepository.init(application)
-        ResumeStore.init(application)
         QueueStore.init(application)
         // 解析が終わった曲を一覧の印に反映する（途中結果の更新も届くので、保存済みかを確かめる）
         viewModelScope.launch {
@@ -266,23 +259,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.prepare()
     }
 
-    /** アルバムを、記録した位置（[point]）から続けて再生する。 */
-    fun resume(album: Album, point: ResumePoint) {
-        val index = album.tracks.indexOfFirst { it.id.toString() == point.mediaId }.takeIf { it >= 0 } ?: return
-        val catalog = (_library.value as? LibraryState.Loaded)?.catalog
-        val workIds = catalog?.workIds(album)
-        playItems(album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }, index, ResumeRules.startPositionMs(point))
-    }
-
-    /** 作品の演奏を、記録した位置（[point]）から続けて再生する。 */
-    fun resume(performance: Performance, point: ResumePoint) {
-        val index = performance.tracks.indexOfFirst { it.id.toString() == point.mediaId }.takeIf { it >= 0 } ?: return
-        playItems(performance.tracks.map { it.toMediaItem(performance.id) }, index, ResumeRules.startPositionMs(point))
-    }
-
-    private fun playItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long = 0L) {
+    private fun playItems(items: List<MediaItem>, startIndex: Int) {
         val c = controller ?: return
-        c.setMediaItems(items, startIndex, startPositionMs)
+        c.setMediaItems(items, startIndex, 0L)
         c.prepare()
         c.play()
     }

@@ -1,9 +1,9 @@
-package app.promezzo.resume
+package app.promezzo.queue
 
 import android.content.Context
 
 /**
- * 次回の起動時に戻す再生キュー。再生サービスが記録し（[ResumeRecorder]）、画面が起動時に戻す。
+ * 次回の起動時に戻す再生キュー。再生サービスが記録し（[QueueRecorder]）、画面が起動時に戻す。
  * SharedPreferences に保存する。メインスレッドから使う。
  */
 object QueueStore {

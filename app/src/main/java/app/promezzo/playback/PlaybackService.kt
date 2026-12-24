@@ -15,9 +15,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.dsp.CurveHold
-import app.promezzo.resume.QueueStore
-import app.promezzo.resume.ResumeRecorder
-import app.promezzo.resume.ResumeStore
+import app.promezzo.queue.QueueRecorder
+import app.promezzo.queue.QueueStore
 import com.google.common.util.concurrent.Futures
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -32,7 +31,7 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val scope = MainScope()
     private var curveCoordinator: CurveCoordinator? = null
-    private var resumeRecorder: ResumeRecorder? = null
+    private var queueRecorder: QueueRecorder? = null
     private var waitLock: WakeWaitLock? = null
 
     @OptIn(UnstableApi::class)
@@ -40,7 +39,6 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         DspController.init(this)
         AnalysisRepository.init(this)
-        ResumeStore.init(this)
         QueueStore.init(this)
         val player = ExoPlayer.Builder(this, ProcessingRenderersFactory(this, DspController.chain))
             .setAudioAttributes(
@@ -66,7 +64,7 @@ class PlaybackService : MediaSessionService() {
             it.start()
             sessionPlayer.curveCoordinator = it
         }
-        resumeRecorder = ResumeRecorder(player, scope).also { it.start() }
+        queueRecorder = QueueRecorder(player, scope).also { it.start() }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -81,8 +79,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         curveCoordinator?.stop()
         curveCoordinator = null
-        resumeRecorder?.stop()
-        resumeRecorder = null
+        queueRecorder?.stop()
+        queueRecorder = null
         scope.cancel()
         waitLock?.release()
         waitLock = null

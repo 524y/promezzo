@@ -1,4 +1,4 @@
-package app.promezzo.resume
+package app.promezzo.queue
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
