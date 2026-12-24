@@ -271,6 +271,15 @@ class CurveWaitingPlayer(
         manualSwitch { super.setMediaItem(mediaItem, resetPosition) }
     }
 
+    /** 再生中の曲を削除すると次の曲に移るので、曲の切り替えとして扱う。 */
+    override fun removeMediaItem(index: Int) {
+        if (index == currentMediaItemIndex) {
+            manualSwitch { super.removeMediaItem(index) }
+        } else {
+            super.removeMediaItem(index)
+        }
+    }
+
     override fun seekToNext() {
         manualSwitch { super.seekToNext() }
     }

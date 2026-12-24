@@ -47,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,9 +86,11 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val curveNotice by viewModel.curveNotice.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
     val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
     var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
     var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
     var workKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -106,6 +109,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     // 1 つ前の階層に戻る。演奏が 1 つだけの作品は演奏の一覧を飛ばしたので、作品の一覧に戻る
     fun back() {
         when {
+            showQueue -> showQueue = false
             tab == LibraryTab.ALBUMS -> openAlbumKey = null
             performance != null -> {
                 performanceId = null
@@ -115,10 +119,10 @@ fun PromezzoApp(viewModel: MainViewModel) {
             else -> composerKey = null
         }
     }
-    val canGoBack = if (tab == LibraryTab.ALBUMS) openAlbum != null else composer != null
+    val canGoBack = showQueue || if (tab == LibraryTab.ALBUMS) openAlbum != null else composer != null
     BackHandler(enabled = canGoBack) { back() }
 
-    val title = when (tab) {
+    val title = if (showQueue) "再生キュー（${queue.entries.size} 曲）" else when (tab) {
         LibraryTab.ALBUMS -> openAlbum?.title
         LibraryTab.COMPOSERS -> work?.title ?: composer?.title()
     } ?: "promezzo"
@@ -144,6 +148,17 @@ fun PromezzoApp(viewModel: MainViewModel) {
                         if (canGoBack) {
                             IconButton(onClick = { back() }) {
                                 Icon(AppIcons.Back, contentDescription = "戻る")
+                            }
+                        }
+                    },
+                    actions = {
+                        if (showQueue) {
+                            TextButton(onClick = viewModel::clearQueue, enabled = queue.entries.isNotEmpty()) {
+                                Text("すべてクリア")
+                            }
+                        } else if (loaded != null) {
+                            IconButton(onClick = { showQueue = true }) {
+                                Icon(AppIcons.Queue, contentDescription = "再生キュー")
                             }
                         }
                     },
@@ -179,7 +194,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
             when (val state = library) {
                 LibraryState.NeedsPermission -> PermissionRequest(onGranted = viewModel::onPermissionGranted)
                 LibraryState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is LibraryState.Loaded -> when (tab) {
+                is LibraryState.Loaded -> if (showQueue) {
+                    QueueScreen(queue, onPlay = viewModel::playQueueItem, onRemove = viewModel::removeQueueItem)
+                } else when (tab) {
                     LibraryTab.ALBUMS ->
                         if (openAlbum != null) {
                             AlbumDetail(

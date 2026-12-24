@@ -67,6 +67,20 @@ data class NowPlaying(
     val trackUri: String? = null,
 )
 
+/** 再生キューの 1 曲（表示用）。 */
+data class QueueEntry(
+    val mediaId: String,
+    val title: String,
+    /** アルバム名と演奏者 */
+    val subtitle: String?,
+    val durationMs: Long?,
+    val albumId: Long?,
+    val trackUri: String?,
+)
+
+/** 再生キュー（表示用）。[currentIndex] は再生中・一時停止中の曲の位置。 */
+data class QueueState(val entries: List<QueueEntry> = emptyList(), val currentIndex: Int = 0)
+
 /** 再生バーに出す、ゲイン曲線の状態の知らせ。 */
 enum class CurveNotice(val text: String) {
     WAITING("解析中：ゲイン曲線ができるまで待っています"),
@@ -104,6 +118,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _nowPlaying = MutableStateFlow(NowPlaying())
     val nowPlaying: StateFlow<NowPlaying> = _nowPlaying.asStateFlow()
 
+    private val _queue = MutableStateFlow(QueueState())
+    val queue: StateFlow<QueueState> = _queue.asStateFlow()
+
     val dspSettings: StateFlow<DspSettings> = DspController.settings
 
     private val _curveNotice = MutableStateFlow<CurveNotice?>(null)
@@ -137,7 +154,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var tracksById: Map<String, Track> = emptyMap()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            publish(player)
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY)) {
+                publishQueue(player)
+            }
+        }
     }
 
     init {
@@ -159,6 +181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             c.addListener(listener)
             restoreQueue()
             publish(c)
+            publishQueue(c)
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
                 delay(500)
@@ -194,7 +217,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .associate { p -> p.id to p.tracks.map { it.analysisTarget() } }
             _library.value = LibraryState.Loaded(albums, catalog)
             restoreQueue()
-            controller?.let { publish(it) }
+            controller?.let {
+                publish(it)
+                publishQueue(it)
+            }
             val analyzed = AnalysisRepository.analyzedIds(tracks.map { it.analysisTarget() })
             _analyzedIds.update { it + analyzed }
         }
@@ -262,6 +288,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.setMediaItems(items, startIndex, 0L)
         c.prepare()
         c.play()
+    }
+
+    /** キューの [index] の曲に移って、先頭から再生する。 */
+    fun playQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        c.seekTo(index, 0L)
+        c.play()
+    }
+
+    /** キューの [index] の曲を削除する。再生中の曲なら、次の曲に移る。 */
+    fun removeQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
+    }
+
+    /** 再生を止めて、キューを空にする。 */
+    fun clearQueue() {
+        val c = controller ?: return
+        c.pause()
+        c.clearMediaItems()
     }
 
     fun togglePlayPause() {
@@ -376,6 +423,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 処理の強さ 0〜4 を選ぶ（0 は処理なし）。 */
     fun setLevel(level: Int) =
         DspController.update(getApplication(), dspSettings.value.withLevel(level))
+
+    private fun publishQueue(player: Player) {
+        val entries = (0 until player.mediaItemCount).map { i ->
+            val item = player.getMediaItemAt(i)
+            val track = tracksById[item.mediaId]
+            val meta = item.mediaMetadata
+            QueueEntry(
+                mediaId = item.mediaId,
+                title = meta.title?.toString().orEmpty(),
+                subtitle = listOfNotNull(meta.albumTitle, meta.artist).joinToString(" ・ ").ifEmpty { null },
+                durationMs = track?.durationMs,
+                albumId = track?.albumId,
+                trackUri = track?.uri,
+            )
+        }
+        _queue.value = QueueState(entries, player.currentMediaItemIndex)
+    }
 
     private fun publish(player: Player) {
         val meta = player.mediaMetadata
