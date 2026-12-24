@@ -95,15 +95,19 @@ data class DspMeter(
 /**
  * 再生中の曲の音量とゲインのグラフ（表示用）。
  *
- * @param graph 事前解析の結果とゲイン曲線から作ったグラフ。未解析なら null
- * @param history 実際にかけたゲインの記録
- * @param position 再生位置（曲全体に対する割合）
+ * @param graph 事前解析の結果とゲイン曲線から作った、通しのグラフ。未解析なら null
+ * @param zoomGraph [graph] と同じ内容で、拡大表示のために曲全体を細かく分けたもの
+ * @param history 実際にかけたゲインの記録（曲全体）
+ * @param positionMs 再生位置
+ * @param durationMs 曲の長さ。わからなければ 0
  * @param targetLufs 目標ラウドネス。処理の強さが 0 のときは null
  */
 class GainGraphState(
     val graph: GainGraph? = null,
+    val zoomGraph: GainGraph? = null,
     val history: FloatArray = FloatArray(0),
-    val position: Float = 0f,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
     val targetLufs: Double? = null,
 )
 
@@ -128,7 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _gainGraph = MutableStateFlow(GainGraphState())
     val gainGraph: StateFlow<GainGraphState> = _gainGraph.asStateFlow()
 
-    private val history = GainHistory(GRAPH_POINTS)
+    private val history = GainHistory()
 
     private val _analyzedIds = MutableStateFlow<Set<String>>(emptySet())
 
@@ -310,7 +314,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val durationMs: Long,
     )
 
-    private var graphCache: Pair<GraphKey, GainGraph>? = null
+    private var graphCache: Pair<GraphKey, Pair<GainGraph, GainGraph>>? = null
 
     /** 実際のゲインを記録し、グラフを更新する。 */
     private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?, record: Boolean) {
@@ -324,29 +328,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val actual = if (enabled) chain.appliedGainDb else 0.0
         if (record) history.record(mediaId, player.currentPosition, durationMs, actual)
 
-        val graph = profile?.let {
+        // 通しのグラフと、拡大表示用の細かいグラフ
+        val graphs = profile?.let {
             // 処理の強さが 0 でも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
             val curve = if (enabled) chain.curves[mediaId] else null
             val key = GraphKey(mediaId, it.energies.size, enabled, curve, durationMs)
             graphCache?.takeIf { (k, _) -> k == key }?.second
                 ?: withContext(Dispatchers.Default) {
-                    if (enabled) {
-                        GainGraph.build(
-                            it.energies,
-                            curve?.gainsDb,
-                            durationMs / 1000.0,
-                            GRAPH_POINTS,
-                            curve?.overBoost.orEmpty(),
-                        )
+                    val seconds = durationMs / 1000.0
+                    fun build(points: Int) = if (enabled) {
+                        GainGraph.build(it.energies, curve?.gainsDb, seconds, points, curve?.overBoost.orEmpty())
                     } else {
-                        GainGraph.unprocessed(it.energies, durationMs / 1000.0, GRAPH_POINTS)
+                        GainGraph.unprocessed(it.energies, seconds, points)
                     }
+                    build(GRAPH_POINTS) to build(GainGraph.zoomPoints(it.energies.size, seconds))
                 }.also { g -> graphCache = key to g }
         }
         _gainGraph.value = GainGraphState(
-            graph = graph,
+            graph = graphs?.first,
+            zoomGraph = graphs?.second,
             history = history.snapshot(),
-            position = if (durationMs > 0) (player.currentPosition.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            durationMs = durationMs,
             targetLufs = if (enabled) dspSettings.value.preset.params.targetLufs else null,
         )
     }
@@ -380,7 +383,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        /** グラフの横方向の区間の数 */
+        /** 通しのグラフの横方向の区間の数 */
         const val GRAPH_POINTS = 240
         const val UI_PREFS = "ui"
         const val KEY_SHOW_DETAILS = "show_details"

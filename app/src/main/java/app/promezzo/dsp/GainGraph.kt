@@ -1,5 +1,6 @@
 package app.promezzo.dsp
 
+import kotlin.math.ceil
 import kotlin.math.pow
 
 /**
@@ -78,6 +79,15 @@ class GainGraph(
             return GainGraph(points, input, output, gain, blocks.toFloat() / totalBlocks, marks)
         }
 
+        /** 拡大表示の 1 区間の長さ（秒）。ゲインの計算に使うラウドネスの窓（400 ms）に合わせる */
+        const val ZOOM_POINT_SECONDS = 0.4
+
+        /** 拡大表示に使うグラフの区間の数（曲全体の分）。 */
+        fun zoomPoints(blocks: Int, durationSeconds: Double): Int {
+            val seconds = maxOf(blocks * LoudnessAnalyzer.BLOCK_SECONDS, durationSeconds)
+            return ceil(seconds / ZOOM_POINT_SECONDS).toInt().coerceAtLeast(1)
+        }
+
         /** 処理なし（処理の強さ 0）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB で、ブースト過大はない。 */
         fun unprocessed(energies: FloatArray, durationSeconds: Double, points: Int): GainGraph =
             build(energies, FloatArray(energies.size), durationSeconds, points)
@@ -85,29 +95,45 @@ class GainGraph(
 }
 
 /**
- * 実際にかけたゲインの記録（表示用）。曲全体を [points] 個の区間に分け、再生した位置の区間にゲインを書き込む。
- * まだ再生していない区間は NaN。曲が変わったら [reset] する。
+ * 実際にかけたゲインの記録（表示用）。曲全体を [POINT_MS] ごとの区間に分け、再生した位置の区間にゲインを書き込む。
+ * まだ再生していない区間は NaN。曲が変わったら記録を消す。
  */
-class GainHistory(val points: Int) {
+class GainHistory {
 
-    var mediaId: String? = null
-        private set
+    private var mediaId: String? = null
+    private var values = FloatArray(0)
 
-    private var values = FloatArray(points) { Float.NaN }
+    /** 最後に記録した区間（なければ -1） */
+    private var last = -1
 
     /** 記録の写し（表示用）。 */
     fun snapshot(): FloatArray = values.copyOf()
 
-    fun reset(mediaId: String?) {
-        this.mediaId = mediaId
-        values = FloatArray(points) { Float.NaN }
+    /**
+     * 曲の [positionMs] の位置で [gainDb] をかけていたことを記録する。
+     * 前回の記録から [MAX_GAP_POINTS] 区間以内で先に進んだときは、間の区間を直線で補う（記録の間隔が区間より長いため）。
+     */
+    fun record(mediaId: String, positionMs: Long, durationMs: Long, gainDb: Double) {
+        val points = ((durationMs.coerceAtLeast(0) + POINT_MS - 1) / POINT_MS).toInt()
+        if (mediaId != this.mediaId || points != values.size) {
+            this.mediaId = mediaId
+            values = FloatArray(points) { Float.NaN }
+            last = -1
+        }
+        if (positionMs < 0) return
+        val p = (positionMs / POINT_MS).toInt()
+        if (p >= points) return
+        val gain = gainDb.toFloat()
+        if (last >= 0 && p - last in 2..MAX_GAP_POINTS) {
+            val from = values[last]
+            for (i in last + 1 until p) values[i] = from + (gain - from) * (i - last) / (p - last)
+        }
+        values[p] = gain
+        last = p
     }
 
-    /** 曲の [positionMs] の位置で [gainDb] をかけていたことを記録する。 */
-    fun record(mediaId: String, positionMs: Long, durationMs: Long, gainDb: Double) {
-        if (mediaId != this.mediaId) reset(mediaId)
-        if (durationMs <= 0 || positionMs < 0) return
-        val p = (positionMs * points / durationMs).toInt()
-        if (p in 0 until points) values[p] = gainDb.toFloat()
+    companion object {
+        const val POINT_MS = 400L
+        const val MAX_GAP_POINTS = 5
     }
 }

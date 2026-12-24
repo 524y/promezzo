@@ -66,6 +66,7 @@ import app.promezzo.GainGraphState
 import app.promezzo.NowPlaying
 import app.promezzo.dsp.AccentHandling
 import app.promezzo.dsp.ProcessingLevel
+import app.promezzo.dsp.ZoomWindow
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
@@ -362,6 +363,8 @@ private fun NowPlayingBar(
 ) {
     // スライダー操作中は再生位置の更新で表示が戻らないよう、操作中の値を別に持つ
     var dragValue by remember { mutableStateOf<Float?>(null) }
+    // 停止中に通しのグラフをタップした位置。その周辺を拡大する。再生を始める・曲やシークで位置が変わると消し、再生位置の周辺に戻す
+    var inspectedMs by remember(state.trackUri, state.showsPause) { mutableStateOf<Long?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
     val progress = (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
 
@@ -405,7 +408,7 @@ private fun NowPlayingBar(
                         }
                     }
                 }
-                IconButton(onClick = onPrevious, enabled = state.hasPrevious) {
+                IconButton(onClick = { inspectedMs = null; onPrevious() }, enabled = state.hasPrevious) {
                     Icon(AppIcons.SkipPrevious, contentDescription = "前の曲")
                 }
                 IconButton(onClick = onPlayPause) {
@@ -416,13 +419,20 @@ private fun NowPlayingBar(
                 }
             }
             if (showDetails) {
-                GainGraphView(gainGraph, Modifier.fillMaxWidth().padding(top = 4.dp))
+                GainGraphView(
+                    gainGraph,
+                    window = inspectedMs?.let { ZoomWindow.centeredAt(it, gainGraph.durationMs) }
+                        ?: ZoomWindow.aroundPlayhead(gainGraph.positionMs, gainGraph.durationMs),
+                    onTap = if (state.showsPause) null else { ms -> inspectedMs = ms },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
                 // タップでもドラッグでも、指を離したときにその位置へシークする
                 Slider(
                     value = dragValue ?: progress,
                     onValueChange = { dragValue = it },
                     onValueChangeFinished = {
                         dragValue?.let { onSeek((it * duration).toLong()) }
+                        inspectedMs = null
                         dragValue = null
                     },
                 )

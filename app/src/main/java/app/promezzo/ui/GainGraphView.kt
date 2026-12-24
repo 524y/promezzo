@@ -1,6 +1,7 @@
 package app.promezzo.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,16 +12,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import app.promezzo.GainGraphState
+import app.promezzo.dsp.GainGraph
+import app.promezzo.dsp.ZoomWindow
 
 /** 音量のグラフの縦軸の範囲（LUFS） */
 private const val LOUDNESS_MIN = -54f
@@ -31,16 +39,17 @@ private const val GAIN_MIN = -12f
 private const val GAIN_MAX = 18f
 
 /**
- * 再生中の曲の音量とゲインのグラフ。横軸は曲全体で、縦線が再生位置。
+ * 再生中の曲の音量とゲインのグラフ。通しと拡大の 2 段で、縦線が再生位置。
  *
- * - 上段：元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、ブースト過大の位置（上端の三角形）
- * - 下段：ゲイン曲線（薄い線）と、実際にかけたゲインの記録（主色）。0 dB の線を引く
+ * - 通し：曲全体の音量。拡大している範囲を枠で示す。タップすると [onTap] にその位置（ミリ秒）を渡す（null ならタップを受け付けない）
+ * - 拡大：[window] の範囲の音量と、ゲイン（ゲイン曲線と、実際にかけたゲインの記録）。0 dB の線を引く
  *
+ * 音量は元の音量（灰色）とゲイン曲線をかけた後の音量（主色）、目標（点線）、ブースト過大の位置（上端の三角形）を描く。
  * 処理の強さが 0 のときは、処理後の音量が元の音量に重なり、ゲイン曲線は 0 dB になる。目標とブースト過大は出さない。
- * 未解析の曲は上段を描かず、下段の実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
+ * 未解析の曲は実際のゲインだけを描く。解析が途中の曲は、解析が済んだ位置に縦の点線を引く。
  */
 @Composable
-fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
+fun GainGraphView(state: GainGraphState, window: ZoomWindow, onTap: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val inputColor = colors.onSurfaceVariant.copy(alpha = 0.45f)
     val outputColor = colors.primary
@@ -48,7 +57,28 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
     val guideColor = colors.outline
     val playheadColor = colors.onSurface
     val overBoostColor = colors.error
+    val windowColor = colors.secondary
     val graph = state.graph
+    val duration = state.durationMs.coerceAtLeast(1).toFloat()
+    val position = state.positionMs / duration
+    val whole = Span(0f, 1f)
+    val zoom = Span(window.startMs / duration, window.endMs / duration)
+
+    fun DrawScope.drawLoudness(g: GainGraph?, span: Span) {
+        fun y(lufs: Float) = size.height * (1 - (lufs.coerceIn(LOUDNESS_MIN, LOUDNESS_MAX) - LOUDNESS_MIN) / (LOUDNESS_MAX - LOUDNESS_MIN))
+        state.targetLufs?.let { drawHorizontal(y(it.toFloat()), guideColor, dashed = true) }
+        if (g != null) {
+            drawSeries(g.inputLufs, span, inputColor, ::y)
+            drawSeries(g.outputLufs, span, outputColor, ::y)
+            if (g.analyzedFraction < 1f) drawVertical(g.analyzedFraction, span, guideColor, dashed = true)
+            g.overBoost.forEach { if (it in span) drawMark(size.width * span.toX(it), overBoostColor) }
+        }
+        drawVertical(position, span, playheadColor, dashed = false)
+    }
+
+    // pointerInput を作り直さずに、最新の曲の長さと処理を使う
+    val currentTap by rememberUpdatedState(onTap)
+    val currentDuration by rememberUpdatedState(state.durationMs)
 
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -61,16 +91,27 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
                 else -> Text("処理なし", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
-        if (graph != null) {
-            Canvas(Modifier.fillMaxWidth().height(56.dp).padding(top = 2.dp)) {
-                fun y(lufs: Float) = size.height * (1 - (lufs.coerceIn(LOUDNESS_MIN, LOUDNESS_MAX) - LOUDNESS_MIN) / (LOUDNESS_MAX - LOUDNESS_MIN))
-                state.targetLufs?.let { drawHorizontal(y(it.toFloat()), guideColor, dashed = true) }
-                drawSeries(graph.inputLufs, inputColor, ::y)
-                drawSeries(graph.outputLufs, outputColor, ::y)
-                if (graph.analyzedFraction < 1f) drawVertical(graph.analyzedFraction, guideColor, dashed = true)
-                graph.overBoost.forEach { drawMark(size.width * it, overBoostColor) }
-                drawVertical(state.position, playheadColor, dashed = false)
-            }
+        Canvas(
+            Modifier.fillMaxWidth().padding(top = 2.dp).height(40.dp).pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    currentTap?.invoke((offset.x / size.width * currentDuration).toLong().coerceIn(0, currentDuration))
+                }
+            },
+        ) {
+            drawLoudness(graph, whole)
+            val left = size.width * zoom.from
+            val frame = Size(size.width * (zoom.to - zoom.from), size.height)
+            drawRect(windowColor.copy(alpha = 0.15f), Offset(left, 0f), frame)
+            drawRect(windowColor, Offset(left, 0f), frame, style = Stroke(width = 1.dp.toPx()))
+        }
+        Text(
+            "拡大 ${formatDuration(window.startMs)}〜${formatDuration(window.endMs)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(56.dp)) {
+            clipRect { drawLoudness(state.zoomGraph, zoom) }
         }
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("ゲイン", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
@@ -83,14 +124,24 @@ fun GainGraphView(state: GainGraphState, modifier: Modifier = Modifier) {
                 color = colors.onSurfaceVariant,
             )
         }
-        Canvas(Modifier.fillMaxWidth().height(32.dp).padding(top = 2.dp)) {
+        Canvas(Modifier.fillMaxWidth().padding(top = 2.dp).height(32.dp)) {
             fun y(db: Float) = size.height * (1 - (db.coerceIn(GAIN_MIN, GAIN_MAX) - GAIN_MIN) / (GAIN_MAX - GAIN_MIN))
-            drawHorizontal(y(0f), guideColor, dashed = true)
-            graph?.let { drawSeries(it.gainDb, curveColor, ::y) }
-            drawSeries(state.history, outputColor, ::y)
-            drawVertical(state.position, playheadColor, dashed = false)
+            clipRect {
+                drawHorizontal(y(0f), guideColor, dashed = true)
+                state.zoomGraph?.let { drawSeries(it.gainDb, zoom, curveColor, ::y) }
+                drawSeries(state.history, zoom, outputColor, ::y)
+                drawVertical(position, zoom, playheadColor, dashed = false)
+            }
         }
     }
+}
+
+/** 横軸に表示する範囲（曲全体に対する割合）。 */
+private class Span(val from: Float, val to: Float) {
+    operator fun contains(fraction: Float) = fraction in from..to
+
+    /** 曲全体に対する割合を、表示する幅に対する割合に変換する。 */
+    fun toX(fraction: Float): Float = if (to > from) (fraction - from) / (to - from) else 0f
 }
 
 @Composable
@@ -127,19 +178,23 @@ private fun DrawScope.drawMark(x: Float, color: Color) {
     drawPath(path, color)
 }
 
-/** 値の列を折れ線で描く。NaN の区間は線を切る。 */
-private fun DrawScope.drawSeries(values: FloatArray, color: Color, y: (Float) -> Float) {
-    if (values.isEmpty()) return
-    val step = size.width / values.size
+/** 値の列（曲全体の分）のうち、[span] の範囲を折れ線で描く。NaN の区間は線を切る。 */
+private fun DrawScope.drawSeries(values: FloatArray, span: Span, color: Color, y: (Float) -> Float) {
+    if (values.isEmpty() || span.to <= span.from) return
+    val n = values.size
+    val step = size.width / (n * (span.to - span.from))
     val path = Path()
     var drawing = false
-    for (i in values.indices) {
+    // 範囲の端まで線がつながるよう、前後 1 区間ずつ多く描く
+    val first = ((span.from * n).toInt() - 1).coerceAtLeast(0)
+    val last = ((span.to * n).toInt() + 1).coerceAtMost(n - 1)
+    for (i in first..last) {
         val v = values[i]
         if (v.isNaN()) {
             drawing = false
             continue
         }
-        val x = (i + 0.5f) * step
+        val x = size.width * span.toX((i + 0.5f) / n)
         if (drawing) {
             path.lineTo(x, y(v))
         } else {
@@ -162,8 +217,10 @@ private fun DrawScope.drawHorizontal(y: Float, color: Color, dashed: Boolean) {
     )
 }
 
-private fun DrawScope.drawVertical(fraction: Float, color: Color, dashed: Boolean) {
-    val x = size.width * fraction.coerceIn(0f, 1f)
+/** 曲全体に対する割合 [fraction] の位置に縦線を引く。[span] の外なら引かない。 */
+private fun DrawScope.drawVertical(fraction: Float, span: Span, color: Color, dashed: Boolean) {
+    if (fraction !in span) return
+    val x = size.width * span.toX(fraction)
     drawLine(
         color,
         Offset(x, 0f),

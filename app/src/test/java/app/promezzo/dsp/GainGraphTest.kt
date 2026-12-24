@@ -69,15 +69,37 @@ class GainGraphTest {
     }
 
     @Test
-    fun history_recordsByPosition_andResetsOnTrackChange() {
-        val h = GainHistory(points = 10)
+    fun zoomPoints_coverTheWholeTrack() {
+        assertEquals(150, GainGraph.zoomPoints(blocks = 100, durationSeconds = 60.0))
+        // 解析した長さのほうが長ければ、そちらに合わせる
+        assertEquals(200, GainGraph.zoomPoints(blocks = 800, durationSeconds = 60.0))
+        assertEquals(1, GainGraph.zoomPoints(blocks = 0, durationSeconds = 0.0))
+    }
+
+    @Test
+    fun history_fillsShortGaps_butNotSeeks() {
+        val h = GainHistory()
         h.record("a", positionMs = 0, durationMs = 100_000, gainDb = 3.0)
-        h.record("a", positionMs = 55_000, durationMs = 100_000, gainDb = 6.0)
+        h.record("a", positionMs = 800, durationMs = 100_000, gainDb = 5.0)
+        h.record("a", positionMs = 40_000, durationMs = 100_000, gainDb = 6.0)
+        h.record("a", positionMs = 20_000, durationMs = 100_000, gainDb = 2.0)
         val a = h.snapshot()
+        assertEquals(250, a.size)
         assertEquals(3f, a[0], 0f)
-        assertEquals(6f, a[5], 0f)
-        assertTrue(a[1].isNaN())
-        h.record("b", positionMs = 10_000, durationMs = 100_000, gainDb = 1.0)
+        assertEquals(4f, a[1], 0.001f)
+        assertEquals(5f, a[2], 0f)
+        assertTrue(a[3].isNaN())
+        assertTrue(a[99].isNaN())
+        assertEquals(6f, a[100], 0f)
+        assertEquals(2f, a[50], 0f)
+        assertTrue(a[51].isNaN())
+    }
+
+    @Test
+    fun history_resetsOnTrackChange() {
+        val h = GainHistory()
+        h.record("a", positionMs = 0, durationMs = 100_000, gainDb = 3.0)
+        h.record("b", positionMs = 400, durationMs = 100_000, gainDb = 1.0)
         val b = h.snapshot()
         assertTrue(b[0].isNaN())
         assertEquals(1f, b[1], 0f)
