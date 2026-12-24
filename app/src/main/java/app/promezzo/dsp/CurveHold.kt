@@ -16,6 +16,13 @@ class CurveHold(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 
     @Volatile
     var unavailable: Set<String> = emptySet()
 
+    /**
+     * 一時停止中か（再生する意図がないか）。その間も再生スレッドはバッファの処理を試みるが、ユーザーは待っていないので、
+     * 待つ時間に数えない。数えると、一時停止が長いだけで待つのをやめ、再生したときに曲線なしで始まる。
+     */
+    @Volatile
+    var paused = false
+
     /** 待つのをやめた曲。ユーザーが曲を選び直すかシークするまで保つ。 */
     @Volatile
     private var gaveUp: String? = null
@@ -42,7 +49,7 @@ class CurveHold(private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 
             return false
         }
         val now = nowMs()
-        if (!wasHolding) {
+        if (!wasHolding || paused) {
             heldId = mediaId
             heldSinceMs = now
         } else if (now - heldSinceMs >= LIMIT_MS) {

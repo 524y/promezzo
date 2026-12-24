@@ -62,6 +62,23 @@ class CurveHoldTest {
     }
 
     @Test
+    fun paused_doesNotCountTowardTheLimit() {
+        assertTrue(hold.shouldHold("a", null, 0))
+        now = 5_000
+        hold.paused = true
+        assertTrue(hold.shouldHold("a", null, 0))
+        now = 100_000
+        assertTrue("一時停止中は待つのをやめない", hold.shouldHold("a", null, 0))
+        assertFalse(hold.isReady("a", null, 0))
+        // 再生したら、そこから上限まで待つ
+        hold.paused = false
+        now = 100_000 + CurveHold.LIMIT_MS - 1
+        assertTrue(hold.shouldHold("a", null, 0))
+        now = 100_000 + CurveHold.LIMIT_MS
+        assertFalse(hold.shouldHold("a", null, 0))
+    }
+
+    @Test
     fun release_restartsTheTimer() {
         assertTrue(hold.shouldHold("a", null, 0))
         now = 20_000

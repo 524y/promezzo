@@ -63,6 +63,19 @@ class CurveWaitingPlayer(
     private var waitJob: Job? = null
     private val filters = IdentityHashMap<Player.Listener, PlayWhenReadyFilter>()
 
+    init {
+        updateHoldPaused()
+        // 音声フォーカスを失ったときなど、このクラスの play と pause を通らない変化も反映する
+        super.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateHoldPaused()
+        })
+    }
+
+    /** 再生する意図がない間は、曲線を待つ時間に数えない（[CurveHold.paused]）。 */
+    private fun updateHoldPaused() {
+        chain.hold.paused = !playWhenReady
+    }
+
     override fun getPlayWhenReady(): Boolean = gate.reportedPlayWhenReady(super.getPlayWhenReady())
 
     /** 待っているかどうかに関係なく、Player 自体の playWhenReady */
@@ -81,6 +94,7 @@ class CurveWaitingPlayer(
 
     /** 待つ状態が変わって、コントローラーに伝える playWhenReady が変わったら知らせる。 */
     private fun syncPlayWhenReady() {
+        updateHoldPaused()
         for (filter in filters.values.toList()) filter.sync(fromEvent = false)
     }
 
