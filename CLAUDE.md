@@ -33,6 +33,8 @@ README.md は利用者向けの説明。設計方針と実装の段階は docs/d
 
 - `main` への push と手動実行（workflow_dispatch）で、GitHub Actions の Build ワークフローが
   テストと release APK のビルドを行い、Artifacts に `promezzo-<実行番号>` としてアップロードする。
+- `v*` のタグを push すると、Build ワークフローが GitHub Releases で APK を公開する（手順は docs/development.md）。
+  タグは、実機での確認が済み、ユーザーが了承してから付ける。
 - 署名鍵は Actions の Secret（`SIGNING_KEYSTORE_BASE64` など 4 つ、docs/development.md 参照）に登録済み。
   鍵ファイルはリポジトリにコミットしない（リポジトリは公開）。
 - このセッションのネットワーク設定では、Artifacts のダウンロード（blob.core.windows.net）はできない。

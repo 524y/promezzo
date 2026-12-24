@@ -15,8 +15,9 @@ android {
         applicationId = "app.promezzo"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // Actions では実行番号を使い、ビルドのたびに増やす。ローカルのビルドは 1 になる。
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = "1.0.0"
     }
 
     // CI では GitHub の Secret から復元した専用の鍵で署名する。どのビルドも同じ鍵で署名されるので、
