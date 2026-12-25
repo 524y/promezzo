@@ -35,6 +35,7 @@ import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
 import app.promezzo.playback.toMediaItems
 import app.promezzo.queue.QueueStore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -231,19 +232,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         withTimeoutOrNull(UPDATE_INTERVAL_MS) { screens.first { it > 0 } }
     }
 
-    fun onPermissionGranted() {
-        if (_library.value is LibraryState.Loaded) return
-        _library.value = LibraryState.Loading
-        AnalysisWorker.schedule(getApplication())
-        viewModelScope.launch {
-            val library = Library.load(getApplication())
+    private var loadedLibrary: Library? = null
+    private var libraryJob: Job? = null
+
+    /**
+     * 端末内の曲を一覧に反映する。曲を読み込む権限を得たときと、その後で画面を表示するたびに呼ぶ。
+     * 前回から曲の追加、削除、変更がなければ、何も変えない。再生中の曲とキューは、一覧が変わってもそのまま続ける。
+     */
+    fun refreshLibrary() {
+        if (libraryJob?.isActive == true) return
+        if (_library.value is LibraryState.NeedsPermission) _library.value = LibraryState.Loading
+        libraryJob = viewModelScope.launch {
+            val previous = loadedLibrary
+            val library = Library.load(getApplication(), previous)
+            if (library === previous) return@launch
+            loadedLibrary = library
             tracksById = library.tracksById
+            // 削除された曲と、ファイルが変わった曲の、解析済みの印を消す（変わった曲は、下で解析済みか調べ直す）
+            val changed = previous?.tracksById.orEmpty().filter { (id, track) -> library.tracksById[id] != track }.keys
+            _analyzedIds.update { it - changed }
             _library.value = LibraryState.Loaded(library.albums, library.catalog)
             restoreQueue()
             controller?.let {
                 publish(it)
                 publishQueue(it)
             }
+            AnalysisWorker.schedule(getApplication())
             val analyzed = AnalysisRepository.analyzedIds(library.tracks.map { it.analysisTarget() })
             _analyzedIds.update { it + analyzed }
         }

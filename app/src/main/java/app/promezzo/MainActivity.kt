@@ -18,12 +18,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (hasAudioPermission()) viewModel.onPermissionGranted()
         setContent {
             PromezzoTheme {
                 PromezzoApp(viewModel)
             }
         }
+    }
+
+    /** 画面を表示するたびに、アプリを閉じている間に追加・削除された曲を一覧に反映する。 */
+    override fun onStart() {
+        super.onStart()
+        if (hasAudioPermission()) viewModel.refreshLibrary()
     }
 
     private fun hasAudioPermission(): Boolean =

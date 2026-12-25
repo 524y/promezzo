@@ -203,7 +203,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val state = library) {
-                LibraryState.NeedsPermission -> PermissionRequest(onGranted = viewModel::onPermissionGranted)
+                LibraryState.NeedsPermission -> PermissionRequest(onGranted = viewModel::refreshLibrary)
                 LibraryState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 is LibraryState.Loaded -> if (showQueue) {
                     QueueScreen(queue, onPlay = viewModel::playQueueItem, onRemove = viewModel::removeQueueItem)

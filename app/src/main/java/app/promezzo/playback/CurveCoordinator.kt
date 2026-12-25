@@ -134,10 +134,8 @@ class CurveCoordinator(
         }
         // 同じ曲を 2 回解析しないよう、キューにある曲はキューの AnalysisTarget を使う
         val inQueue = targets.filterNotNull().associateBy { it.mediaId }
-        val byWork = WorkMembers.byWork
-        members = works.filterNotNull().distinct().mapNotNull { work ->
-            byWork[work]?.let { tracks -> work to tracks.map { inQueue[it.mediaId] ?: it } }
-        }.toMap()
+        members = WorkMembers.ofQueue(WorkMembers.byWork, works, mediaIds) { it.mediaId }
+            .mapValues { (_, tracks) -> tracks.map { inQueue[it.mediaId] ?: it } }
         relevantIds = inQueue.keys + members.values.flatten().map { it.mediaId }
         replanRequests.tryEmit(Unit)
         schedule()
