@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto に、音楽アプリとして表示する。 -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

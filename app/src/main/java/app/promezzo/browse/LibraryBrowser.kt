@@ -1,0 +1,102 @@
+package app.promezzo.browse
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
+import app.promezzo.R
+import app.promezzo.library.Library
+import app.promezzo.library.LibraryStore
+import app.promezzo.playback.toMediaItems
+
+/** [BrowseTree] の一覧を、再生サービスから Android Auto に渡す MediaItem にする。 */
+class LibraryBrowser(private val context: Context) {
+
+    private var library: Library? = null
+    private var tree: BrowseTree? = null
+
+    /** 開いたことのある一覧と、そのときのライブラリ（権限がなくて読めなかったときは null） */
+    private val opened = mutableMapOf<String, Library?>()
+
+    /** 一覧の最上位の項目。すぐに返す必要があるので、ライブラリは読み込まない。 */
+    fun root(): MediaItem = checkNotNull(BrowseTree.staticItem(BrowseTree.ROOT)).toMediaItem()
+
+    suspend fun item(id: String): MediaItem? =
+        (BrowseTree.staticItem(id) ?: tree()?.item(id))?.toMediaItem()
+
+    /** [id] の項目を開いたときの一覧。[id] の項目がなければ null。 */
+    suspend fun children(id: String): List<MediaItem>? {
+        if (id == BrowseTree.ROOT) return BrowseTree.TABS.map { it.toMediaItem() }
+        val tree = tree()
+        opened[id] = library.takeIf { tree != null }
+        val items = if (tree == null) listOf(BrowseTree.message(NO_PERMISSION)) else tree.children(id)
+        // 合計が 256 KB を超えると、Media3 が後ろの項目を知らせずに切り捨てる
+        Log.i(TAG, "一覧：${id.substringBefore('/')} ${items?.size ?: "なし"} 件")
+        return items?.map { it.toMediaItem() }
+    }
+
+    /** 曲の項目 [id] を選んだときの再生キュー。曲が見つからなければ null。 */
+    @OptIn(UnstableApi::class)
+    suspend fun queueFrom(id: String): MediaItemsWithStartPosition? {
+        val tree = tree() ?: return null
+        val selection = tree.select(id) ?: return null
+        val items = when (selection) {
+            is BrowseSelection.InAlbum -> selection.album.toMediaItems(tree.catalog)
+            is BrowseSelection.InPerformance -> selection.performance.toMediaItems()
+        }
+        return MediaItemsWithStartPosition(items, selection.index, 0L)
+    }
+
+    /** ライブラリが [current] に変わったときに、読み直しが必要な一覧の ID。 */
+    fun outdated(current: Library): List<String> = opened.filterValues { it !== current }.keys.toList()
+
+    /** 曲を読み込む権限がなければ null。 */
+    private suspend fun tree(): BrowseTree? {
+        if (!LibraryStore.hasPermission(context)) return null
+        val current = LibraryStore.get(context)
+        tree?.takeIf { library === current }?.let { return it }
+        library = current
+        return BrowseTree(current.albums, current.catalog).also { tree = it }
+    }
+
+    /** 一覧の大きさの上限に収まるよう、表示に使う値だけを入れる。 */
+    private fun BrowseItem.toMediaItem(): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            // displayTitle があると、subtitle がそのまま 2 行目に表示される
+            .setDisplayTitle(title)
+            .setSubtitle(subtitle)
+            .setIsBrowsable(!playable)
+            .setIsPlayable(playable)
+            .setArtworkUri(
+                when (id) {
+                    BrowseTree.COMPOSERS -> drawableUri(R.drawable.ic_tab_composers)
+                    BrowseTree.ALBUMS -> drawableUri(R.drawable.ic_tab_albums)
+                    else -> artwork?.let(ArtworkProvider::uriOf)
+                },
+            )
+        group?.let {
+            metadata.setExtras(Bundle().apply { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, it) })
+        }
+        return MediaItem.Builder().setMediaId(id).setMediaMetadata(metadata.build()).build()
+    }
+
+    private fun drawableUri(@DrawableRes id: Int): Uri = Uri.Builder()
+        .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+        .authority(context.packageName)
+        .appendPath(context.resources.getResourceTypeName(id))
+        .appendPath(context.resources.getResourceEntryName(id))
+        .build()
+
+    private companion object {
+        const val TAG = "LibraryBrowser"
+        const val NO_PERMISSION = "スマホで promezzo を開いて、曲の読み込みを許可してください"
+    }
+}

@@ -8,8 +8,6 @@ import app.promezzo.library.Track
 import app.promezzo.library.Work
 import app.promezzo.library.showsHeadings
 import app.promezzo.ui.formatDuration
-import java.net.URLDecoder
-import java.net.URLEncoder
 
 /**
  * 車の画面に出す一覧の 1 項目。
@@ -48,7 +46,7 @@ sealed interface BrowseSelection {
  * 曲の ID には、一覧の中の番号ではなく MediaStore の ID を使う。車が古い一覧を表示している間にライブラリが変わっても、
  * 別の曲を再生しない。1 曲は 1 つのアルバムと 1 つの演奏にだけ含まれるので、曲の ID だけで再生キューが決まる。
  */
-class BrowseTree(private val albums: List<Album>, private val catalog: Catalog) {
+class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
 
     /** [id] の項目を開いたときの一覧。[id] の項目がなければ null。 */
     fun children(id: String): List<BrowseItem>? = when (id) {
@@ -186,14 +184,11 @@ class BrowseTree(private val albums: List<Album>, private val catalog: Catalog) 
         /** 曲の項目の ID か。 */
         fun isTrackId(id: String): Boolean = typeOf(id).let { it == MOVEMENT || it == TRACK }
 
-        private fun idOf(type: String, key: String) = "$type/${URLEncoder.encode(key, "UTF-8")}"
+        /** キーにも「/」が入ることがあるので、最初の「/」で分ける。一覧の大きさに上限があるので、長くなるエンコードはしない。 */
+        private fun idOf(type: String, key: String) = "$type/$key"
 
         private fun typeOf(id: String) = id.substringBefore('/', "")
 
-        private fun keyOf(id: String): String = try {
-            URLDecoder.decode(id.substringAfter('/', ""), "UTF-8")
-        } catch (e: IllegalArgumentException) {
-            ""
-        }
+        private fun keyOf(id: String) = id.substringAfter('/', "")
     }
 }

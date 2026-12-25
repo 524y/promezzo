@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.MediaStore
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -16,32 +17,38 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import app.promezzo.MainActivity
 import app.promezzo.analysis.AnalysisRepository
+import app.promezzo.browse.BrowseTree
+import app.promezzo.browse.LibraryBrowser
 import app.promezzo.dsp.CurveHold
 import app.promezzo.dsp.ProcessingLevel
-import app.promezzo.library.Library
+import app.promezzo.library.LibraryStore
 import app.promezzo.queue.QueueRecorder
 import app.promezzo.queue.QueueStore
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 
 /**
  * 再生を担当するサービス。画面を閉じても再生を続け、通知・ロック画面・Bluetooth ヘッドホンの
- * ボタンからの操作を MediaSession 経由で受け付ける。
+ * ボタンからの操作を MediaSession 経由で受け付ける。Android Auto には、曲を選ぶための一覧も渡す（[LibraryBrowser]）。
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
     private val scope = MainScope()
     private var curveCoordinator: CurveCoordinator? = null
     private var queueRecorder: QueueRecorder? = null
@@ -70,8 +77,8 @@ class PlaybackService : MediaSessionService() {
             .build()
         val lock = WakeWaitLock(this).also { waitLock = it }
         val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
-        val mediaSession = MediaSession.Builder(this, sessionPlayer)
-            .setCallback(Callback(this, scope))
+        val browser = LibraryBrowser(this)
+        val mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, Callback(this, scope, browser))
             .setSessionActivity(openAppIntent())
             .setMediaButtonPreferences(listOf(LevelButton.of(DspController.settings.value.level)))
             .build()
@@ -80,6 +87,12 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             DspController.settings.collect {
                 mediaSession.setMediaButtonPreferences(listOf(LevelButton.of(it.level)))
+            }
+        }
+        // 車の画面で開いた一覧を、曲の追加・削除と、曲を読み込む権限の許可に合わせて更新する
+        scope.launch {
+            LibraryStore.library.filterNotNull().collect { library ->
+                browser.outdated(library).forEach { mediaSession.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
             }
         }
         curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
@@ -95,7 +108,7 @@ class PlaybackService : MediaSessionService() {
     private fun openAppIntent(): PendingIntent =
         PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
@@ -118,6 +131,10 @@ class PlaybackService : MediaSessionService() {
         }
         session = null
         super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
     }
 
     private class WakeWaitLock(context: Context) : CurveWaitingPlayer.WaitLock {
@@ -149,23 +166,113 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private class Callback(private val context: Context, private val scope: CoroutineScope) : MediaSession.Callback {
+    private class Callback(
+        private val context: Context,
+        private val scope: CoroutineScope,
+        private val browser: LibraryBrowser,
+    ) : MediaLibrarySession.Callback {
 
-        /** 強さを切り替えるコマンドは、システム（パネル）と自分のアプリにだけ許可する。 */
+        /**
+         * 一覧を読むコマンドと強さを切り替えるコマンドは、システム（パネルなど）、自分のアプリ、Android Auto にだけ許可する。
+         * Media3 の既定では、信頼できないコントローラーも一覧を読める。
+         */
         @OptIn(UnstableApi::class)
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
-            val default = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
-            if (!controller.isTrusted) return Futures.immediateFuture(default)
-            val commands = default.availableSessionCommands.buildUpon().add(LevelButton.COMMAND).build()
-            return Futures.immediateFuture(
-                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                    .setAvailableSessionCommands(commands)
-                    .build(),
-            )
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (controller.isTrusted || isAndroidAuto(session, controller)) {
+                result
+                    .setAvailableSessionCommands(
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                            // 検索には対応していない（許可すると、車の画面に検索のボタンが出る）
+                            .remove(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH)
+                            .remove(SessionCommand.COMMAND_CODE_LIBRARY_GET_SEARCH_RESULT)
+                            .add(LevelButton.COMMAND)
+                            .build(),
+                    )
+                    .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+            } else {
+                result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_COMMANDS)
+            }
+            return Futures.immediateFuture(result.build())
         }
+
+        /** isAutoCompanionController はパッケージ名を比べるだけなので、名前が本物かも確かめる。 */
+        @OptIn(UnstableApi::class)
+        private fun isAndroidAuto(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
+            session.isAutoCompanionController(controller) && controller.isPackageNameVerified
+
+        /**
+         * 一覧の最上位の項目。Media3 は結果が出るまで相手のスレッドを止めるので、ライブラリの読み込みを待たずに返す。
+         * 車が接続したときは、曲の追加・削除を反映するために裏で読み直す（変わったら、開いている一覧を更新する）。
+         */
+        @OptIn(UnstableApi::class)
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (isAndroidAuto(session, browser) && LibraryStore.hasPermission(context)) {
+                scope.launch { LibraryStore.refresh(context) }
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(this.browser.root(), null))
+        }
+
+        /** 一覧の更新の知らせを受け取る（onSubscribe）ためにも必要。 */
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            this@Callback.browser.item(mediaId)?.let { LibraryResult.ofItem(it, null) }
+                ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            val items = this@Callback.browser.children(parentId)
+                ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            val start = (page.toLong() * pageSize).coerceAtMost(items.size.toLong()).toInt()
+            LibraryResult.ofItemList(items.drop(start).take(pageSize), params)
+        }
+
+        /**
+         * 車の画面で曲を選ぶと、その項目の ID だけの MediaItem が 1 つ届くので、スマホの画面で同じ曲を押したときと同じ
+         * 再生キューに置き換える。音声などの「音楽をかけて」（検索語のない再生の操作）では、今のキューか前回のキューを使う。
+         * 失敗にすると、Media3 は操作を無視する（再生中の曲は変わらない）。
+         */
+        @OptIn(UnstableApi::class)
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val request = mediaItems.singleOrNull()
+            // 検索語での再生には対応していない。どんな語が届くかを調べられるよう、記録だけする
+            request?.requestMetadata?.searchQuery?.let { Log.i(TAG, "検索での再生の操作：「$it」") }
+            return when {
+                request != null && BrowseTree.isTrackId(request.mediaId) -> scope.future { select(request.mediaId) }
+                request != null && request.isPlayAnything() -> scope.future { previousQueue(mediaSession) }
+                else -> super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+        }
+
+        private fun MediaItem.isPlayAnything(): Boolean =
+            mediaId.isEmpty() && requestMetadata.mediaUri == null && requestMetadata.searchQuery.isNullOrBlank()
+
+        @OptIn(UnstableApi::class)
+        private suspend fun select(id: String): MediaSession.MediaItemsWithStartPosition =
+            browser.queueFrom(id) ?: throw IllegalArgumentException("選んだ曲が見つからない")
 
         override fun onCustomCommand(
             session: MediaSession,
@@ -188,11 +295,16 @@ class PlaybackService : MediaSessionService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future { previousQueue(mediaSession) }
+
+        /** 今の再生キュー。空なら、前回の再生キューを今のライブラリの曲で作り直す。 */
+        @OptIn(UnstableApi::class)
+        private suspend fun previousQueue(mediaSession: MediaSession): MediaSession.MediaItemsWithStartPosition {
+            mediaSession.player.currentItems()?.let { return it }
             val saved = QueueStore.load() ?: throw IllegalStateException("前回の再生キューがない")
-            val restored = saved.toMediaItems(Library.load(context).tracksById)
+            val restored = saved.toMediaItems(LibraryStore.refresh(context).tracksById)
             // ライブラリを読み込んでいる間に、画面がキューを戻したか、ユーザーが曲を選んだときは、そのキューを使う
-            mediaSession.player.currentItems()
+            return mediaSession.player.currentItems()
                 ?: restored
                 ?: throw IllegalStateException("前回の再生キューの曲が残っていない")
         }
@@ -207,6 +319,7 @@ class PlaybackService : MediaSessionService() {
         /**
          * コントローラーから受け取った MediaItem には再生用の URI が含まれないことがあるため、
          * mediaId（MediaStore の ID）から content URI を組み立て直す。
+         * MediaStore の ID でないもの（検索語だけの操作など）は再生できないので、失敗にして操作を無視する。
          */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
@@ -214,7 +327,8 @@ class PlaybackService : MediaSessionService() {
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
             val resolved = mediaItems.map { item ->
-                val id = item.mediaId.toLongOrNull() ?: return@map item
+                val id = item.mediaId.toLongOrNull()
+                    ?: return Futures.immediateFailedFuture(UnsupportedOperationException("再生できない項目"))
                 val uri = ContentUris.withAppendedId(
                     MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
                     id,

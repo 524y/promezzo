@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
 import app.promezzo.library.Catalog
 import app.promezzo.library.Library
+import app.promezzo.library.LibraryStore
 import app.promezzo.library.Performance
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Track
@@ -243,7 +244,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_library.value is LibraryState.NeedsPermission) _library.value = LibraryState.Loading
         libraryJob = viewModelScope.launch {
             val previous = loadedLibrary
-            val library = Library.load(getApplication(), previous)
+            val library = LibraryStore.refresh(getApplication())
             if (library === previous) return@launch
             loadedLibrary = library
             tracksById = library.tracksById
