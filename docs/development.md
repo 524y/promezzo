@@ -4,7 +4,8 @@
 
 ## ローカルでのビルド
 
-JDK 21 と Android SDK（`ANDROID_HOME`）が必要。
+JDK 21 と Android SDK が必要。SDK の場所は、環境変数 `ANDROID_HOME` か、`local.properties` の `sdk.dir` で指定する
+（`local.properties` はコミットしない）。
 
 ```sh
 ./gradlew testDebugUnitTest assembleRelease
@@ -25,6 +26,23 @@ JDK 21 と Android SDK（`ANDROID_HOME`）が必要。
 | `SIGNING_KEY_PASSWORD` | 鍵のパスワード |
 
 Secret が未登録の場合は、ビルドごとに異なる一時的なデバッグ鍵で署名される（上書きインストールはできない）。
+
+## 実機での確認
+
+1. スマホの開発者向けオプションで「USB デバッグ」を有効にし、USB で PC につないで許可する。`adb devices` で確認する。
+2. APK をインストールする：`adb install -r <APK のパス>`
+
+   - GitHub Actions の APK：Artifacts の `promezzo-<番号>` をダウンロードする。`main` に反映する前の変更は、作業用のブランチを push し、
+     `gh workflow run build.yml --ref <ブランチ>` でビルドする（PC に JDK がなくても、署名した APK を作れる）。
+   - ローカルでビルドした APK：`app/build/outputs/apk/release/app-release.apk`。デバッグ鍵で署名されるので、GitHub Actions の APK を
+     インストール済みの場合は、先にアンインストールが必要（設定と解析結果も消える）。
+3. ログを見る：`adb logcat --pid=$(adb shell pidof app.promezzo)`
+
+| logcat のタグ | 内容 |
+|---|---|
+| `MainViewModel` | 再生中に 10 秒ごと（画面を表示している間だけ）：ゲイン、曲線の有無と位置、作品の強弱の段階、解析の値 |
+| `AnalysisRepository` | 解析の失敗、間隔をあけた解析の所要時間 |
+| `FailedTrackSkipper` | 再生できなかった曲とエラーの種類 |
 
 ## リリースの手順
 
