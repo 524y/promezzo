@@ -51,6 +51,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // Media3 の Player を使うクラスのテストで、android.jar の空のメソッドが例外を出さないようにする
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

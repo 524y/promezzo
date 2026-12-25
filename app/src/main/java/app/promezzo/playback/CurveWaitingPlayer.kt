@@ -39,12 +39,16 @@ import java.util.IdentityHashMap
  * （[getPlayWhenReady] と、listener に届ける onPlayWhenReadyChanged）。ボタンが「一時停止」の表示になり、押すと
  * [pause] が呼ばれて待つのをやめる。MediaSession は onPlayWhenReadyChanged の引数の値を取り込むので、
  * getter だけでなくイベントも合わせる（[PlayWhenReadyFilter]）。
+ *
+ * 待っている間にイヤホンなどが外れたときと、ほかのアプリが再生を始めたときは、待つのをやめる。Player はすでに
+ * 止まっているので、Player が自分で一時停止するのに任せると、待ち終わったときにスピーカーから鳴り始めてしまう。
  */
 class CurveWaitingPlayer(
     player: Player,
     private val chain: DspChain,
     private val scope: CoroutineScope,
     private val waitLock: WaitLock,
+    private val outputs: AudioOutputs,
 ) : ForwardingPlayer(player) {
 
     /**
@@ -56,8 +60,14 @@ class CurveWaitingPlayer(
         fun release()
     }
 
-    /** ゲイン曲線の準備ができているかを調べる。CurveCoordinator を作った後に設定する。 */
-    var curveCoordinator: CurveCoordinator? = null
+    /** 音の出力先。 */
+    fun interface AudioOutputs {
+        /** イヤホンやスピーカーなど、本体のスピーカー以外の出力先がつながっているか。 */
+        fun hasExternalOutput(): Boolean
+    }
+
+    /** 曲を解析できるか（できない曲は待たない）。[CurveCoordinator] を作った後に設定する。 */
+    var canAnalyze: (MediaItem) -> Boolean = { false }
 
     private val gate = PlayGate()
     private var waitJob: Job? = null
@@ -67,7 +77,12 @@ class CurveWaitingPlayer(
         updateHoldPaused()
         // 音声フォーカスを失ったときなど、このクラスの play と pause を通らない変化も反映する
         super.addListener(object : Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateHoldPaused()
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // 待っている間は Player が止まっているので、値は false のまま、理由だけが変わって届く
+                val interrupted = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+                if (gate.waiting && !playWhenReady && interrupted) stopWaiting() else updateHoldPaused()
+            }
         })
     }
 
@@ -184,9 +199,8 @@ class CurveWaitingPlayer(
 
     /** 現在の位置のゲイン曲線があるか。待つ必要がない場合（解析できない曲など）も true。 */
     private fun curveReady(): Boolean {
-        val coordinator = curveCoordinator ?: return true
         val item = currentMediaItem ?: return true
-        return chain.isReady(item.mediaId, currentPosition * 1000) || !coordinator.canAnalyze(item)
+        return chain.isReady(item.mediaId, currentPosition * 1000) || !canAnalyze(item)
     }
 
     /**
@@ -219,16 +233,30 @@ class CurveWaitingPlayer(
     private fun startWait() {
         cancelWait()
         waitLock.acquire(CurveHold.LIMIT_MS + WAIT_LOCK_MARGIN_MS)
+        val hadExternalOutput = outputs.hasExternalOutput()
         waitJob = scope.launch {
             val ready = withTimeoutOrNull(CurveHold.LIMIT_MS) {
                 while (!curveReady()) delay(POLL_MS)
                 true
             }
             if (ready == null) currentMediaItem?.let { chain.hold.giveUp(it.mediaId) }
-            perform(gate.onWaitEnded())
-            // Player が再生を始めて自分の wake lock を取得した後で解放する
-            waitLock.release()
+            // イヤホンなどが外れた知らせ（ACTION_AUDIO_BECOMING_NOISY）は、再生も音声フォーカスの取得もまだ
+            // していないと届かないことがあるので、鳴らす前に出力先を確かめる
+            if (hadExternalOutput && !outputs.hasExternalOutput()) {
+                stopWaiting()
+            } else {
+                perform(gate.onWaitEnded())
+                // Player が再生を始めて自分の wake lock を取得した後で解放する
+                waitLock.release()
+            }
         }
+    }
+
+    /** 待つのをやめて、一時停止の状態にする（Player はすでに止まっている）。 */
+    private fun stopWaiting() {
+        cancelWait()
+        gate.onPause()
+        syncPlayWhenReady()
     }
 
     private fun cancelWait() {

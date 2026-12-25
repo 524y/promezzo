@@ -3,6 +3,8 @@ package app.promezzo.playback
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.PowerManager
 import android.provider.MediaStore
 import androidx.annotation.OptIn
@@ -56,13 +58,13 @@ class PlaybackService : MediaSessionService() {
             .setStuckPlayingDetectionTimeoutMs((CurveHold.LIMIT_MS * 2).toInt())
             .build()
         val lock = WakeWaitLock(this).also { waitLock = it }
-        val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock)
+        val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
         session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(Callback())
             .build()
         curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
             it.start()
-            sessionPlayer.curveCoordinator = it
+            sessionPlayer.canAnalyze = it::canAnalyze
         }
         queueRecorder = QueueRecorder(player, scope).also { it.start() }
     }
@@ -100,6 +102,24 @@ class PlaybackService : MediaSessionService() {
         override fun acquire(timeoutMs: Long) = lock.acquire(timeoutMs)
         override fun release() {
             if (lock.isHeld) lock.release()
+        }
+    }
+
+    private class DeviceOutputs(context: Context) : CurveWaitingPlayer.AudioOutputs {
+        private val audioManager = context.getSystemService(AudioManager::class.java)
+
+        override fun hasExternalOutput(): Boolean =
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type !in BUILT_IN }
+
+        private companion object {
+            /** 端末に内蔵されているか、音楽の出力先にならないもの */
+            val BUILT_IN = setOf(
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE,
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+                AudioDeviceInfo.TYPE_TELEPHONY,
+                AudioDeviceInfo.TYPE_REMOTE_SUBMIX,
+            )
         }
     }
 
