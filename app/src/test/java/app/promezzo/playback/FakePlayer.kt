@@ -18,6 +18,9 @@ class FakePlayer(var items: List<MediaItem>) {
     var prepareCount = 0
         private set
 
+    /** 音声フォーカスを取得しているか。ExoPlayer と同じく、STATE_IDLE 以外で再生したときに取得し、一時停止では手放さない */
+    var hasAudioFocus = false
+
     private val listeners = ArrayList<Player.Listener>()
 
     val player: Player = Proxy.newProxyInstance(
@@ -29,7 +32,11 @@ class FakePlayer(var items: List<MediaItem>) {
             "removeListener" -> { listeners -= args[0] as Player.Listener; null }
             "getPlayWhenReady" -> playWhenReady
             "getPlaybackState" -> state
-            "play" -> { setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST); null }
+            "play" -> {
+                if (state != Player.STATE_IDLE) hasAudioFocus = true
+                setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                null
+            }
             "pause" -> { setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST); null }
             "prepare" -> { prepareCount++; state = Player.STATE_BUFFERING; null }
             "getMediaItemCount" -> items.size

@@ -42,6 +42,7 @@ import java.util.IdentityHashMap
  *
  * 待っている間にイヤホンなどが外れたときと、ほかのアプリが再生を始めたときは、待つのをやめる。Player はすでに
  * 止まっているので、Player が自分で一時停止するのに任せると、待ち終わったときにスピーカーから鳴り始めてしまう。
+ * どちらの知らせも音声フォーカスを取得していないと届かないので、待ち始めるときに取得する（[takeAudioFocus]）。
  */
 class CurveWaitingPlayer(
     player: Player,
@@ -240,8 +241,7 @@ class CurveWaitingPlayer(
                 true
             }
             if (ready == null) currentMediaItem?.let { chain.hold.giveUp(it.mediaId) }
-            // イヤホンなどが外れた知らせ（ACTION_AUDIO_BECOMING_NOISY）は、再生も音声フォーカスの取得もまだ
-            // していないと届かないことがあるので、鳴らす前に出力先を確かめる
+            // イヤホンなどが外れた知らせ（ACTION_AUDIO_BECOMING_NOISY）が届かなかった場合に備えて、鳴らす前に出力先を確かめる
             if (hadExternalOutput && !outputs.hasExternalOutput()) {
                 stopWaiting()
             } else {
@@ -250,6 +250,20 @@ class CurveWaitingPlayer(
                 waitLock.release()
             }
         }
+    }
+
+    /**
+     * 音を出さずに、Player に音声フォーカスを取得させる。待っている間に起きたことの知らせを受け取るため。
+     * ほかのアプリの再生は、待ち終わったときではなく、ユーザーが再生を押したこの時点で止まる。
+     *
+     * ExoPlayer が音声フォーカスを取得するのは play のときだけで、pause では手放さない。続けて呼べば、曲線がない位置の音は
+     * [CurveHold] が止めているので、何も鳴らない。取得できなければ（通話中など）、ExoPlayer が AUDIO_FOCUS_LOSS を知らせるので、
+     * 待つのをやめる。STATE_IDLE では取得しないので、prepare の後に呼ぶ。
+     */
+    private fun takeAudioFocus() {
+        if (playerPlayWhenReady()) return
+        super.play()
+        super.pause()
     }
 
     /** 待つのをやめて、一時停止の状態にする（Player はすでに止まっている）。 */
@@ -267,7 +281,15 @@ class CurveWaitingPlayer(
 
     override fun play() {
         cancelWait()
-        perform(gate.onPlay(curveReady()))
+        val action = gate.onPlay(curveReady())
+        if (gate.waiting) takeAudioFocus()
+        perform(action)
+    }
+
+    /** エラーで止まると音声フォーカスを手放すので、次の曲に進んで（[FailedTrackSkipper]）待っているときは取得し直す。 */
+    override fun prepare() {
+        super.prepare()
+        if (gate.waiting) takeAudioFocus()
     }
 
     override fun pause() {
