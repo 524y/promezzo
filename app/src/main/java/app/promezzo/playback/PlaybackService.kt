@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import app.promezzo.MainActivity
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.dsp.CurveHold
 import app.promezzo.library.Library
@@ -65,6 +67,7 @@ class PlaybackService : MediaSessionService() {
         val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
         session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(Callback(this, scope))
+            .setSessionActivity(openAppIntent())
             .build()
         curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
             it.start()
@@ -74,6 +77,10 @@ class PlaybackService : MediaSessionService() {
         // 次の曲に進んだときに、ゲイン曲線がなければ待つよう、sessionPlayer を操作する
         sessionPlayer.addListener(FailedTrackSkipper(sessionPlayer))
     }
+
+    /** 通知とロック画面の再生パネルを押したときに、アプリの画面を開く。 */
+    private fun openAppIntent(): PendingIntent =
+        PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
