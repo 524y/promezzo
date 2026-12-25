@@ -39,10 +39,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface LibraryState {
     data object NeedsPermission : LibraryState
@@ -186,13 +189,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             publishQueue(c)
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
-                delay(500)
+                awaitNextUpdate()
                 val playing = c.isPlaying
-                if (playing) publish(c)
                 val chain = DspController.chain
                 val mediaId = c.currentMediaItem?.mediaId
                 // 自動で次の曲に進むときなどは、Player が再生中のまま待つので、isPlaying だけでは判断できない
                 val holding = chain.hold.holding && c.playWhenReady
+                if (playing && !holding) recordGain(c, mediaId)
+                if (!screenVisible) continue
+                if (playing) publish(c)
                 _curveNotice.value = when {
                     !chain.enabled -> null
                     holding -> CurveNotice.WAITING
@@ -201,9 +206,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val profile = loadProfile(mediaId)
                 if (playing) logState(mediaId, profile)
-                publishGraph(c, mediaId, profile, record = playing && !holding)
+                publishGraph(c, mediaId, profile)
             }
         }
+    }
+
+    /** 画面を表示しているか。画面は、表示している間だけ状態を受け取る（collectAsStateWithLifecycle） */
+    private val screenVisible: Boolean get() = _gainGraph.subscriptionCount.value > 0
+
+    /**
+     * 次に表示を更新する時まで待つ。
+     *
+     * 画面を表示していない間は、電池を使わないよう表示を更新せず、実際にかけたゲインの記録だけを続ける
+     * （次に画面を開いたときに、グラフの線が途切れないように）。再生もしていなければ、記録もせずに待つ。
+     */
+    private suspend fun awaitNextUpdate() {
+        if (screenVisible) {
+            delay(UPDATE_INTERVAL_MS)
+            return
+        }
+        val screens = _gainGraph.subscriptionCount
+        combine(screens, _nowPlaying) { count, now -> count > 0 || now.showsPause }.first { it }
+        // 画面を開いたら、次の間隔を待たずに更新する
+        withTimeoutOrNull(UPDATE_INTERVAL_MS) { screens.first { it > 0 } }
     }
 
     fun onPermissionGranted() {
@@ -335,7 +360,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * 事前解析が正しく働いているかを確かめるためのログ。曲、作品の強弱の段階、曲線の有無が変わったときと、
-     * [LOG_INTERVAL_SECONDS] 秒ごとに出す。曲線の位置が再生位置と同じように進むか、解析の値が正常かを見る。
+     * [LOG_INTERVAL_SECONDS] 秒ごとに出す（画面を表示している間だけ）。曲線の位置が再生位置と同じように進むか、
+     * 解析の値が正常かを見る。
      */
     private suspend fun logState(mediaId: String?, profile: LoudnessProfile?) {
         val chain = DspController.chain
@@ -371,8 +397,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var graphCache: Pair<GraphKey, Pair<GainGraph, GainGraph>>? = null
 
-    /** 実際のゲインを記録し、グラフを更新する。 */
-    private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?, record: Boolean) {
+    /** 実際にかけたゲインを、グラフに表示するために記録する。 */
+    private fun recordGain(player: Player, mediaId: String?) {
+        // 自動で次の曲に進むときは、Player の曲が変わる前に、次の曲の処理が始まっている
+        val applied = DspController.chain.applied?.takeIf { it.mediaId == mediaId } ?: return
+        history.record(applied.mediaId, applied.positionMs, player.duration.coerceAtLeast(0), applied.gainDb)
+    }
+
+    /** グラフを更新する。 */
+    private suspend fun publishGraph(player: Player, mediaId: String?, profile: LoudnessProfile?) {
         val chain = DspController.chain
         val durationMs = player.duration.coerceAtLeast(0)
         if (mediaId == null) {
@@ -380,9 +413,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val enabled = chain.enabled
-        // 自動で次の曲に進むときは、Player の曲が変わる前に、次の曲の処理が始まっている
         val applied = chain.applied?.takeIf { it.mediaId == mediaId }
-        if (record && applied != null) history.record(mediaId, applied.positionMs, durationMs, applied.gainDb)
         // 一時停止中にオフにしたときは、処理が進まず applied が前の値のままなので、0 にする
         val gainNow = if (!enabled && !player.isPlaying) 0.0 else applied?.gainDb
 
@@ -456,6 +487,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val TAG = "MainViewModel"
         const val LOG_INTERVAL_SECONDS = 10
+
+        /** 再生位置とグラフを更新する間隔 */
+        const val UPDATE_INTERVAL_MS = 500L
 
         /** 通しのグラフの横方向の区間の数 */
         const val GRAPH_POINTS = 240
