@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.promezzo.playback.DspController
 import app.promezzo.playback.DspSettings
+import app.promezzo.playback.PlaybackFailure
+import app.promezzo.playback.PlaybackFailures
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
 import app.promezzo.queue.QueueStore
@@ -123,6 +125,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _curveNotice = MutableStateFlow<CurveNotice?>(null)
     val curveNotice: StateFlow<CurveNotice?> = _curveNotice.asStateFlow()
+
+    /** 再生できなかった曲の知らせ。閉じるまで残る */
+    val playbackFailure: StateFlow<PlaybackFailure?> = PlaybackFailures.latest
+
+    fun dismissPlaybackFailure(failure: PlaybackFailure) = PlaybackFailures.dismiss(failure)
 
     private val _gainGraph = MutableStateFlow(GainGraphState())
     val gainGraph: StateFlow<GainGraphState> = _gainGraph.asStateFlow()

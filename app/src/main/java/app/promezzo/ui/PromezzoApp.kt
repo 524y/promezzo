@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SegmentedButton
@@ -50,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +87,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val curveNotice by viewModel.curveNotice.collectAsStateWithLifecycle()
+    val playbackFailure by viewModel.playbackFailure.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
@@ -136,6 +139,14 @@ fun PromezzoApp(viewModel: MainViewModel) {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar("$count 曲をキューに追加しました")
         }
+    }
+
+    // 再生できなかった曲があることを知らせる。画面を見ていない間に起きることが多いので、閉じるまで表示する
+    LaunchedEffect(playbackFailure) {
+        val failure = playbackFailure ?: return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(failure.message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        viewModel.dismissPlaybackFailure(failure)
     }
 
     Scaffold(

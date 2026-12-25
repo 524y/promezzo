@@ -67,6 +67,8 @@ class PlaybackService : MediaSessionService() {
             sessionPlayer.canAnalyze = it::canAnalyze
         }
         queueRecorder = QueueRecorder(player, scope).also { it.start() }
+        // 次の曲に進んだときに、ゲイン曲線がなければ待つよう、sessionPlayer を操作する
+        sessionPlayer.addListener(FailedTrackSkipper(sessionPlayer))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
