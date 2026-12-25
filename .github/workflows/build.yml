@@ -81,3 +81,30 @@ jobs:
           mv apk/app-release.apk "$apk"
           gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag \
             --title "promezzo ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+
+  # PR を使わず main に直接 push するので、GitHub の「Automatically delete head branches」は動かない。代わりにここで削除する
+  delete-merged-branches:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # 内容がすべて、ビルドしたコミットに入っているブランチだけを削除する。
+      # 確認した後に新しいコミットが push されたブランチは、--force-with-lease により削除されない
+      - name: Delete merged claude/ branches
+        run: |
+          git for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin/claude/ |
+          while read -r sha branch; do
+            if ! git merge-base --is-ancestor "$sha" HEAD; then
+              echo "Keep $branch (not merged)"
+            elif git push --force-with-lease="refs/heads/$branch:$sha" origin ":refs/heads/$branch"; then
+              echo "Deleted $branch ($sha)"
+            else
+              echo "::warning::Could not delete $branch"
+            fi
+          done

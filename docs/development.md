@@ -16,6 +16,9 @@ JDK 21 と Android SDK が必要。SDK の場所は、環境変数 `ANDROID_HOME
 `main` に push すると GitHub Actions（Build ワークフロー）がテストと APK のビルドを実行する。
 開発中の APK は、実行結果のページの Artifacts から `promezzo-<番号>` をダウンロードし、zip 内の `app-release.apk` をインストールする。
 
+`main` の Build が成功すると、`claude/` で始まるブランチのうち、内容がすべて `main` に入っているものを自動で削除する
+（`delete-merged-branches` ジョブ）。未反映のコミットがあるブランチは残す。
+
 上書きインストールできるよう、APK は Actions の Secret に登録した専用の鍵で署名する。
 
 | Secret | 内容 |
