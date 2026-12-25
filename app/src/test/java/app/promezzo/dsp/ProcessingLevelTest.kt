@@ -17,6 +17,11 @@ class ProcessingLevelTest {
     }
 
     @Test
+    fun next_cyclesThroughAllLevels() {
+        assertEquals(listOf(1, 2, 0), ProcessingLevel.all.map { ProcessingLevel.next(it) })
+    }
+
+    @Test
     fun fromStoredName_mapsFormerPresets() {
         for (preset in Preset.entries) assertEquals(preset, Preset.fromStoredName(preset.name))
         for (name in listOf("HOME", "MID", "WALK", null)) assertEquals(Preset.LOW, Preset.fromStoredName(name))

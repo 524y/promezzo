@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.MediaStore
 import androidx.annotation.OptIn
@@ -17,9 +18,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import app.promezzo.MainActivity
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.dsp.CurveHold
+import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.library.Library
 import app.promezzo.queue.QueueRecorder
 import app.promezzo.queue.QueueStore
@@ -29,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.launch
 
 /**
  * 再生を担当するサービス。画面を閉じても再生を続け、通知・ロック画面・Bluetooth ヘッドホンの
@@ -65,10 +70,18 @@ class PlaybackService : MediaSessionService() {
             .build()
         val lock = WakeWaitLock(this).also { waitLock = it }
         val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
-        session = MediaSession.Builder(this, sessionPlayer)
+        val mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setCallback(Callback(this, scope))
             .setSessionActivity(openAppIntent())
+            .setMediaButtonPreferences(listOf(LevelButton.of(DspController.settings.value.level)))
             .build()
+            .also { session = it }
+        // 画面とパネルのどちらで強さを変えても、パネルのボタンに反映する
+        scope.launch {
+            DspController.settings.collect {
+                mediaSession.setMediaButtonPreferences(listOf(LevelButton.of(it.level)))
+            }
+        }
         curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
             it.start()
             sessionPlayer.canAnalyze = it::canAnalyze
@@ -137,6 +150,34 @@ class PlaybackService : MediaSessionService() {
     }
 
     private class Callback(private val context: Context, private val scope: CoroutineScope) : MediaSession.Callback {
+
+        /** 強さを切り替えるコマンドは、システム（パネル）と自分のアプリにだけ許可する。 */
+        @OptIn(UnstableApi::class)
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val default = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
+            if (!controller.isTrusted) return Futures.immediateFuture(default)
+            val commands = default.availableSessionCommands.buildUpon().add(LevelButton.COMMAND).build()
+            return Futures.immediateFuture(
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailableSessionCommands(commands)
+                    .build(),
+            )
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand != LevelButton.COMMAND) return super.onCustomCommand(session, controller, customCommand, args)
+            val settings = DspController.settings.value
+            DspController.update(context, settings.withLevel(ProcessingLevel.next(settings.level)))
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
 
         /**
          * キューが空のときに再生の操作（イヤホンのボタンなど）が届いたら、前回の再生キューを戻して再生する。

@@ -43,6 +43,9 @@ object ProcessingLevel {
     /** 段階のプリセット。オフは null。 */
     fun presetOf(level: Int): Preset? = if (level == OFF) null else Preset.entries[level - 1]
 
+    /** 1 つのボタンで切り替えるときの次の段階。最後の段階の次はオフに戻る。 */
+    fun next(level: Int): Int = if (level >= MAX) OFF else level + 1
+
     /** 画面に表示する名前。 */
     fun label(level: Int): String = presetOf(level)?.label ?: "オフ"
 }
