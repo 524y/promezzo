@@ -33,5 +33,11 @@
             </intent-filter>
         </service>
 
+        <!-- 車の画面に出すアルバムアート。読み込む相手は ArtworkProvider で確かめる -->
+        <provider
+            android:name=".browse.ArtworkProvider"
+            android:authorities="app.promezzo.artwork"
+            android:exported="true" />
+
     </application>
 </manifest>

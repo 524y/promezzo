@@ -1,12 +1,7 @@
 package app.promezzo.ui
 
-import android.content.ContentUris
-import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
-import android.provider.MediaStore
 import android.util.LruCache
-import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,10 +21,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.core.net.toUri
+import app.promezzo.library.AlbumArtLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /** 読み込んだアルバムアート（アートがないアルバムは null を記録し、何度も読みに行かない） */
 private object AlbumArtCache {
@@ -49,24 +43,6 @@ private object AlbumArtCache {
     }
 }
 
-/**
- * MediaStore からアルバムアートを読む。アルバムのアートがない場合は、曲のファイルに埋め込まれた画像を読む。
- */
-private suspend fun loadAlbumArt(context: Context, albumId: Long, trackUri: String, px: Int): Bitmap? =
-    withContext(Dispatchers.IO) {
-        val size = Size(px, px)
-        val albumUri = ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, albumId)
-        tryLoad(context, albumUri, size) ?: tryLoad(context, trackUri.toUri(), size)
-    }
-
-private fun tryLoad(context: Context, uri: Uri, size: Size): Bitmap? = try {
-    context.contentResolver.loadThumbnail(uri, size, null)
-} catch (e: IOException) {
-    null
-} catch (e: SecurityException) {
-    null
-}
-
 /** アルバムアート。読み込み中やアートがないときは、四角い背景だけを表示する。 */
 @Composable
 fun AlbumArt(albumId: Long, trackUri: String, size: Dp, modifier: Modifier = Modifier) {
@@ -80,7 +56,7 @@ fun AlbumArt(albumId: Long, trackUri: String, size: Dp, modifier: Modifier = Mod
     var bitmap by remember(key) { mutableStateOf(AlbumArtCache.get(key)) }
     LaunchedEffect(key) {
         if (bitmap == null && !AlbumArtCache.isMissing(key)) {
-            val loaded = loadAlbumArt(context, albumId, trackUri, loadPx)
+            val loaded = withContext(Dispatchers.IO) { AlbumArtLoader.load(context, albumId, trackUri, loadPx) }
             AlbumArtCache.put(key, loaded)
             bitmap = loaded
         }
