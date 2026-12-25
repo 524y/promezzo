@@ -11,18 +11,22 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.promezzo.analysis.AnalysisRepository
 import app.promezzo.dsp.CurveHold
+import app.promezzo.library.Library
 import app.promezzo.queue.QueueRecorder
 import app.promezzo.queue.QueueStore
 import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.guava.future
 
 /**
  * 再生を担当するサービス。画面を閉じても再生を続け、通知・ロック画面・Bluetooth ヘッドホンの
@@ -60,7 +64,7 @@ class PlaybackService : MediaSessionService() {
         val lock = WakeWaitLock(this).also { waitLock = it }
         val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
         session = MediaSession.Builder(this, sessionPlayer)
-            .setCallback(Callback())
+            .setCallback(Callback(this, scope))
             .build()
         curveCoordinator = CurveCoordinator(player, DspController.chain, scope).also {
             it.start()
@@ -125,11 +129,37 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /**
-     * コントローラーから受け取った MediaItem には再生用の URI が含まれないことがあるため、
-     * mediaId（MediaStore の ID）から content URI を組み立て直す。
-     */
-    private class Callback : MediaSession.Callback {
+    private class Callback(private val context: Context, private val scope: CoroutineScope) : MediaSession.Callback {
+
+        /**
+         * キューが空のときに再生の操作（イヤホンのボタンなど）が届いたら、前回の再生キューを戻して再生する。
+         * 画面がキューを戻す（MainViewModel.restoreQueue）前に操作が届くことがあるため。戻すキューがなければ、何も再生しない。
+         */
+        @OptIn(UnstableApi::class)
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            val saved = QueueStore.load() ?: throw IllegalStateException("前回の再生キューがない")
+            val restored = saved.toMediaItems(Library.load(context).tracksById)
+            // ライブラリを読み込んでいる間に、画面がキューを戻したか、ユーザーが曲を選んだときは、そのキューを使う
+            mediaSession.player.currentItems()
+                ?: restored
+                ?: throw IllegalStateException("前回の再生キューの曲が残っていない")
+        }
+
+        @OptIn(UnstableApi::class)
+        private fun Player.currentItems(): MediaSession.MediaItemsWithStartPosition? {
+            if (mediaItemCount == 0) return null
+            val items = (0 until mediaItemCount).map(::getMediaItemAt)
+            return MediaSession.MediaItemsWithStartPosition(items, currentMediaItemIndex, currentPosition)
+        }
+
+        /**
+         * コントローラーから受け取った MediaItem には再生用の URI が含まれないことがあるため、
+         * mediaId（MediaStore の ID）から content URI を組み立て直す。
+         */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,

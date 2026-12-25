@@ -8,6 +8,7 @@ import android.util.Log
 import app.promezzo.dsp.LoudnessProfile
 import app.promezzo.dsp.LoudnessProfileCodec
 import app.promezzo.dsp.SampledLoudness
+import app.promezzo.library.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -31,6 +32,8 @@ enum class AnalysisPriority {
 
 /** 解析する曲。[cacheKey] はファイルの更新日時とサイズから作り、ファイルが変わったら解析し直す。 */
 data class AnalysisTarget(val mediaId: String, val uri: Uri, val cacheKey: String)
+
+fun Track.analysisTarget() = AnalysisTarget(id.toString(), Uri.parse(uri), cacheKey)
 
 /**
  * 事前解析の結果（ブロックごとのエネルギー）の読み書きと、解析の実行。

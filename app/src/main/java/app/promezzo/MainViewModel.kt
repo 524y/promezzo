@@ -2,26 +2,24 @@ package app.promezzo
 
 import android.app.Application
 import android.content.ComponentName
+import androidx.annotation.OptIn
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
 import app.promezzo.library.Catalog
-import app.promezzo.library.LibraryCatalog
+import app.promezzo.library.Library
 import app.promezzo.library.Performance
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Track
-import app.promezzo.library.LibraryGrouping
-import app.promezzo.library.MediaStoreScanner
-import android.net.Uri
 import android.util.Log
 import app.promezzo.analysis.AnalysisRepository
-import app.promezzo.analysis.AnalysisTarget
 import app.promezzo.analysis.AnalysisWorker
-import app.promezzo.analysis.WorkMembers
+import app.promezzo.analysis.analysisTarget
 import app.promezzo.dsp.GainCurve
 import app.promezzo.dsp.GainGraph
 import app.promezzo.dsp.GainHistory
@@ -35,6 +33,7 @@ import app.promezzo.playback.PlaybackFailure
 import app.promezzo.playback.PlaybackFailures
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItem
+import app.promezzo.playback.toMediaItems
 import app.promezzo.queue.QueueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,8 +108,6 @@ class GainGraphState(
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val scanner = MediaStoreScanner(application)
 
     private val _library = MutableStateFlow<LibraryState>(LibraryState.NeedsPermission)
     val library: StateFlow<LibraryState> = _library.asStateFlow()
@@ -214,19 +211,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _library.value = LibraryState.Loading
         AnalysisWorker.schedule(getApplication())
         viewModelScope.launch {
-            val tracks = scanner.scan()
-            tracksById = tracks.associateBy { it.id.toString() }
-            val albums = LibraryGrouping.groupIntoAlbums(tracks)
-            val catalog = withContext(Dispatchers.Default) { LibraryCatalog.build(albums) }
-            WorkMembers.byWork = catalog.segmentsByAlbum.values.flatten()
-                .associate { p -> p.id to p.tracks.map { it.analysisTarget() } }
-            _library.value = LibraryState.Loaded(albums, catalog)
+            val library = Library.load(getApplication())
+            tracksById = library.tracksById
+            _library.value = LibraryState.Loaded(library.albums, library.catalog)
             restoreQueue()
             controller?.let {
                 publish(it)
                 publishQueue(it)
             }
-            val analyzed = AnalysisRepository.analyzedIds(tracks.map { it.analysisTarget() })
+            val analyzed = AnalysisRepository.analyzedIds(library.tracks.map { it.analysisTarget() })
             _analyzedIds.update { it + analyzed }
         }
     }
@@ -275,16 +268,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * 前回の再生キューを、一時停止の状態で戻す（再生は始めない）。ライブラリの読み込みとサービスへの接続の
-     * 両方が済んだときに 1 回だけ行う。サービスがすでに曲を持っている（画面を閉じても再生を続けていた）ときは戻さない。
+     * 両方が済んだときに 1 回だけ行う。サービスがすでに曲を持っている（画面を閉じても再生を続けていた、または
+     * 先に再生の操作が届いてサービスがキューを戻した）ときは戻さない。
      */
+    @OptIn(UnstableApi::class)
     private fun restoreQueue() {
         val c = controller ?: return
         if (_library.value !is LibraryState.Loaded || queueRestoreTried) return
         queueRestoreTried = true
         if (c.mediaItemCount > 0) return
-        val saved = QueueStore.load()?.restore(tracksById.keys) ?: return
-        val items = saved.items.map { tracksById.getValue(it.mediaId).toMediaItem(it.workId) }
-        c.setMediaItems(items, saved.index, saved.positionMs)
+        val saved = QueueStore.load()?.toMediaItems(tracksById) ?: return
+        c.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
         c.prepare()
     }
 
@@ -336,8 +330,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val track = mediaId?.let { tracksById[it] } ?: return null
         return AnalysisRepository.loadProfile(track.analysisTarget())
     }
-
-    private fun Track.analysisTarget() = AnalysisTarget(id.toString(), Uri.parse(uri), cacheKey)
 
     private var lastLogKey: Any? = null
 

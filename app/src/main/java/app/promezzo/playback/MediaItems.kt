@@ -1,10 +1,14 @@
 package app.promezzo.playback
 
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import app.promezzo.library.Track
+import app.promezzo.queue.SavedQueue
 
 /** @param workId 作品の ID（ゲイン曲線を作品の境目で区切るのに使う。[app.promezzo.library.Performance.id]） */
 fun Track.toMediaItem(workId: String? = null): MediaItem =
@@ -29,6 +33,17 @@ fun Track.toMediaItem(workId: String? = null): MediaItem =
                 .build(),
         )
         .build()
+
+/**
+ * 保存した再生キューを、今のライブラリの曲（[tracksById]）で作り直す。
+ * 削除された曲は除き、残る曲がなければ null。
+ */
+@OptIn(UnstableApi::class)
+fun SavedQueue.toMediaItems(tracksById: Map<String, Track>): MediaItemsWithStartPosition? {
+    val saved = restore(tracksById.keys) ?: return null
+    val items = saved.items.map { tracksById.getValue(it.mediaId).toMediaItem(it.workId) }
+    return MediaItemsWithStartPosition(items, saved.index, saved.positionMs)
+}
 
 /** MediaMetadata の extras に入れる、解析結果のキャッシュの照合用のキー */
 const val EXTRA_CACHE_KEY = "app.promezzo.CACHE_KEY"

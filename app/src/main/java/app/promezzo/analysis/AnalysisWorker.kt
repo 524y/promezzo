@@ -3,7 +3,6 @@ package app.promezzo.analysis
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -30,10 +29,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val tracks = MediaStoreScanner(applicationContext).scan()
         for (track in tracks) {
             if (isStopped) break
-            AnalysisRepository.analyze(
-                AnalysisTarget(track.id.toString(), Uri.parse(track.uri), track.cacheKey),
-                AnalysisPriority.BACKGROUND,
-            )
+            AnalysisRepository.analyze(track.analysisTarget(), AnalysisPriority.BACKGROUND)
         }
         return Result.success()
     }

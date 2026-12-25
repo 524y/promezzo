@@ -4,6 +4,7 @@ import android.content.Context
 
 /**
  * 次回の起動時に戻す再生キュー。再生サービスが記録し（[QueueRecorder]）、画面が起動時に戻す。
+ * その前にイヤホンのボタンなどで再生の操作が届いたときは、再生サービスが戻す。
  * SharedPreferences に保存する。メインスレッドから使う。
  */
 object QueueStore {

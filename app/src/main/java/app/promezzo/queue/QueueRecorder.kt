@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
  * - 再生中は 5 秒ごと、一時停止したとき、曲が変わったとき、キューを変えたときに記録する。
  * - キューが空になったら記録を削除する。
  * - キューの最後まで再生したら記録を削除する（次回の起動時には戻さない）。
+ *   キューが空のまま再生の操作を受けたときも STATE_ENDED になるが、前回の記録を戻す前なので削除しない。
  */
 class QueueRecorder(private val player: Player, private val scope: CoroutineScope) : Player.Listener {
 
@@ -50,7 +51,7 @@ class QueueRecorder(private val player: Player, private val scope: CoroutineScop
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        if (playbackState == Player.STATE_ENDED) QueueStore.clear()
+        if (playbackState == Player.STATE_ENDED && player.mediaItemCount > 0) QueueStore.clear()
     }
 
     private fun save() {
