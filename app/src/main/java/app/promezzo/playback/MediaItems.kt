@@ -7,6 +7,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
+import app.promezzo.library.Album
+import app.promezzo.library.Catalog
+import app.promezzo.library.Performance
 import app.promezzo.library.Track
 import app.promezzo.queue.SavedQueue
 
@@ -33,6 +36,15 @@ fun Track.toMediaItem(workId: String? = null): MediaItem =
                 .build(),
         )
         .build()
+
+/** アルバム全体の再生キュー。ゲイン曲線は作品の境目で区切る。 */
+fun Album.toMediaItems(catalog: Catalog?): List<MediaItem> {
+    val workIds = catalog?.workIds(this)
+    return tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }
+}
+
+/** 作品の 1 つの演奏（の楽章）だけの再生キュー。 */
+fun Performance.toMediaItems(): List<MediaItem> = tracks.map { it.toMediaItem(id) }
 
 /**
  * 保存した再生キューを、今のライブラリの曲（[tracksById]）で作り直す。

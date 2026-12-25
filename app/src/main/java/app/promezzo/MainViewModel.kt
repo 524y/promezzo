@@ -32,7 +32,6 @@ import app.promezzo.playback.DspSettings
 import app.promezzo.playback.PlaybackFailure
 import app.promezzo.playback.PlaybackFailures
 import app.promezzo.playback.PlaybackService
-import app.promezzo.playback.toMediaItem
 import app.promezzo.playback.toMediaItems
 import app.promezzo.queue.QueueStore
 import kotlinx.coroutines.Job
@@ -279,13 +278,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** 作品の 1 つの演奏（[index] を指定したらその楽章だけ）を再生キューの最後に追加し、追加した曲の数を返す。 */
     fun addToQueue(performance: Performance, index: Int? = null): Int = addItems(items(performance), index)
 
-    private fun items(album: Album): List<MediaItem> {
-        val workIds = (_library.value as? LibraryState.Loaded)?.catalog?.workIds(album)
-        return album.tracks.mapIndexed { i, t -> t.toMediaItem(workIds?.get(i)) }
-    }
+    private fun items(album: Album): List<MediaItem> =
+        album.toMediaItems((_library.value as? LibraryState.Loaded)?.catalog)
 
-    private fun items(performance: Performance): List<MediaItem> =
-        performance.tracks.map { it.toMediaItem(performance.id) }
+    private fun items(performance: Performance): List<MediaItem> = performance.toMediaItems()
 
     /**
      * 再生キューの最後に追加する。再生中・一時停止中の曲と位置は変えない。

@@ -26,9 +26,6 @@ import app.promezzo.library.ComposerWorks
 import app.promezzo.library.Performance
 import app.promezzo.library.Work
 
-/** 作曲家の表示名（わからない場合は「作曲家不明」）。 */
-fun ComposerWorks.title(): String = composer?.displayName ?: "作曲家不明"
-
 @Composable
 fun ComposerList(composers: List<ComposerWorks>, listState: LazyListState, onOpen: (ComposerWorks) -> Unit) {
     if (composers.isEmpty()) {
@@ -41,7 +38,7 @@ fun ComposerList(composers: List<ComposerWorks>, listState: LazyListState, onOpe
                 onClick = { onOpen(c) },
                 supportingContent = { Text("${c.works.size} 作品") },
             ) {
-                Text(c.title(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             HorizontalDivider()
         }

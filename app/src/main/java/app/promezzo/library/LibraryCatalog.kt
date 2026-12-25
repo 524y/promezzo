@@ -19,13 +19,24 @@ data class Performance(
             val first = tracks.first()
             return first.albumArtist ?: first.artist?.takeIf { ComposerDirectory.findIn(it).isEmpty() }
         }
+
+    /** アルバムの曲の一覧に出す、作品の見出し */
+    val heading: String
+        get() = listOfNotNull(segment.composer?.displayName, segment.title).joinToString("：")
+            .let { if (segment.fromAlbumTitle) "$it（アルバム名）" else it }
 }
+
+/** アルバムの曲の一覧に、作品の見出しを出すか。作品が 1 つで、作品名がアルバム名と同じなら出さない。 */
+fun List<Performance>.showsHeadings(): Boolean = size > 1 || singleOrNull()?.segment?.fromAlbumTitle == false
 
 data class Work(val key: String, val title: String, val composer: Composer?, val performances: List<Performance>)
 
 data class ComposerWorks(val composer: Composer?, val works: List<Work>) {
     /** 一覧の項目のキー（作曲家不明は固定の文字列） */
     val key: String get() = composer?.key ?: UNKNOWN_KEY
+
+    /** 作曲家の表示名 */
+    val title: String get() = composer?.displayName ?: "作曲家不明"
 
     companion object {
         const val UNKNOWN_KEY = "unknown"

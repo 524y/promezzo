@@ -76,6 +76,7 @@ import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
+import app.promezzo.library.showsHeadings
 
 /** 一覧の上部のタブ */
 private enum class LibraryTab(val label: String) { COMPOSERS("作曲家"), ALBUMS("アルバム") }
@@ -127,7 +128,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
 
     val title = if (showQueue) "再生キュー（${queue.entries.size} 曲）" else when (tab) {
         LibraryTab.ALBUMS -> openAlbum?.title
-        LibraryTab.COMPOSERS -> work?.title ?: composer?.title()
+        LibraryTab.COMPOSERS -> work?.title ?: composer?.title
     } ?: "promezzo"
 
     // キューに追加したことを知らせる。続けて追加したら、前の知らせを待たずに置き換える
@@ -350,7 +351,7 @@ private fun AlbumDetail(
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
     val first = album.tracks.first()
     // 曲の ID から、その曲で始まる作品
-    val workStarts = if (works.size > 1 || works.singleOrNull()?.segment?.fromAlbumTitle == false) {
+    val workStarts = if (works.showsHeadings()) {
         works.associateBy { it.tracks.first().id }
     } else {
         emptyMap()
@@ -388,8 +389,7 @@ private fun AlbumDetail(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            listOfNotNull(p.segment.composer?.displayName, p.segment.title).joinToString("：")
-                                .let { if (p.segment.fromAlbumTitle) "$it（アルバム名）" else it },
+                            p.heading,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
