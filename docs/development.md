@@ -39,6 +39,7 @@ Secret が未登録の場合は、ビルドごとに異なる一時的なデバ�
      `gh workflow run build.yml --ref <ブランチ>` でビルドする（PC に JDK がなくても、署名した APK を作れる）。
    - ローカルでビルドした APK：`app/build/outputs/apk/release/app-release.apk`。デバッグ鍵で署名されるので、GitHub Actions の APK を
      インストール済みの場合は、先にアンインストールが必要（設定と解析結果も消える）。
+   - Android Auto での確認は、下の「Android Auto での確認」を参照。
 3. ログを見る：`adb logcat --pid=$(adb shell pidof app.promezzo)`
 
 | logcat のタグ | 内容 |
@@ -46,6 +47,25 @@ Secret が未登録の場合は、ビルドごとに異なる一時的なデバ�
 | `MainViewModel` | 再生中に 10 秒ごと（画面を表示している間だけ）：ゲイン、曲線の有無と位置、作品の強弱の段階、解析の値 |
 | `AnalysisRepository` | 解析の失敗、間隔をあけた解析の所要時間 |
 | `FailedTrackSkipper` | 再生できなかった曲とエラーの種類 |
+| `LibraryBrowser` | Android Auto に渡した一覧の種類と件数 |
+| `ArtworkProvider` | アルバムアートの読み込みを拒否したアプリ |
+| `PlaybackService` | 音声などの検索で届いた検索語 |
+
+### Android Auto での確認
+
+Google Play 以外からインストールしたアプリは、次の設定をするまで車の画面に表示されない。
+
+1. スマホの Android Auto の設定で「バージョン」を押し、表示された情報を 10 回押して、開発者向けの設定を有効にする。
+2. 右上のメニューの開発者向けの設定で「提供元不明のアプリ」を有効にする。
+
+PC の Desktop Head Unit（DHU）で、車がなくても確認できる。
+
+1. Android SDK の SDK Manager で「Android Auto Desktop Head Unit Emulator」（`extras;google;auto`）をインストールする。
+2. スマホの Android Auto の設定の右上のメニューで「ヘッドユニット サーバーを起動」を選ぶ。
+3. `adb forward tcp:5277 tcp:5277` の後、SDK の `extras/google/auto/` の `desktop-head-unit` を起動する。
+   DHU の画面は、起動したターミナルで `screenshot <ファイル名>.png` と入力すると保存できる。
+
+DHU で表示されても、車では表示されない可能性があるので、最後に車でも確認する。
 
 ## リリースの手順
 
