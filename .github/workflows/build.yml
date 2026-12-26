@@ -79,7 +79,10 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name "promezzo-$GITHUB_RUN_NUMBER" --dir apk
           apk="promezzo-${GITHUB_REF_NAME#v}.apk"
           mv apk/app-release.apk "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag \
+          # ベータ版（v1.2.0-beta.1 など）はプレリリースにして、「最新版」のページには正式版を表示し続ける
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *-beta*) prerelease=true ;; esac
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --prerelease="$prerelease" \
             --title "promezzo ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
 
   # PR を使わず main に直接 push するので、GitHub の「Automatically delete head branches」は動かない。代わりにここで削除する
