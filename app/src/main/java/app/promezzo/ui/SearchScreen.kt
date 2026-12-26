@@ -1,5 +1,6 @@
 package app.promezzo.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,13 +34,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.promezzo.R
 import app.promezzo.library.Album
 import app.promezzo.library.LibrarySearch
 import app.promezzo.library.Performance
 import app.promezzo.library.Work
+import app.promezzo.library.workTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,11 +60,11 @@ fun SearchField(query: String, onChange: (String) -> Unit) {
         value = query,
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        placeholder = { Text("アルバム、作品、曲", maxLines = 1) },
+        placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1) },
         trailingIcon = if (query.isEmpty()) null else {
             {
                 IconButton(onClick = { onChange(""); focus.requestFocus() }) {
-                    Icon(AppIcons.Close, contentDescription = "検索語を消す")
+                    Icon(AppIcons.Close, contentDescription = stringResource(R.string.clear_search))
                 }
             }
         },
@@ -104,7 +108,7 @@ fun SearchScreen(
 
     if (result.query.isBlank()) return
     if (result.isEmpty) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) { Text("見つかりません") }
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) { Text(stringResource(R.string.no_results)) }
         return
     }
     // 検索語を変えたら先頭から表示する。アルバムを開いて戻ったときは、元の位置と、すべて表示した状態に戻す
@@ -118,29 +122,31 @@ fun SearchScreen(
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) keyboard?.hide() }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        section("アルバム", result.albums, allAlbums, onShowAll = { allAlbums = true }, key = { it.key }) { album ->
+        section("albums", R.string.found_albums, R.string.show_all_albums, result.albums, allAlbums, onShowAll = { allAlbums = true }, key = { it.key }) { album ->
             AlbumItem(album, analyzed, onOpen = { onOpenAlbum(album) }, onPlay = { onPlayAlbum(album) }, onAdd = { onAddAlbum(album) })
         }
-        section("作品", result.works, allWorks, onShowAll = { allWorks = true }, key = { it.key }) { work ->
+        section("works", R.string.found_works, R.string.show_all_works, result.works, allWorks, onShowAll = { allWorks = true }, key = { it.key }) { work ->
             WorkItem(
                 work,
                 // 作曲家ごとの一覧ではないので、作曲家も表示する
-                title = listOfNotNull(work.composer?.displayName, work.title).joinToString("："),
+                title = libraryText().workTitle(work.composer, work.title),
                 analyzed = analyzed,
                 onOpen = { onOpenWork(work) },
                 onPlay = onPlayWork,
                 onAdd = onAddWork,
             )
         }
-        section("曲", result.songs, allSongs, onShowAll = { allSongs = true }, key = { it.track.id.toString() }) { song ->
+        section("tracks", R.string.found_tracks, R.string.show_all_tracks, result.songs, allSongs, onShowAll = { allSongs = true }, key = { it.track.id.toString() }) { song ->
             SongItem(song, analyzed, song.track.id == currentTrackId, onOpen = { onOpenSong(song) }, onAdd = { onAddSong(song) })
         }
     }
 }
 
-/** 見出しと、見つかったもの。多いときは最初の [INITIAL_COUNT] 件だけを表示し、残りは「すべて表示」で表示する。 */
+/** 見出しと、見つかったもの（[name] は一覧のキーに使う）。多いときは最初の [INITIAL_COUNT] 件だけを表示し、残りは「すべて表示」で表示する。 */
 private fun <T> LazyListScope.section(
-    label: String,
+    name: String,
+    @StringRes heading: Int,
+    @StringRes showAllLabel: Int,
     found: List<T>,
     showAll: Boolean,
     onShowAll: () -> Unit,
@@ -148,18 +154,18 @@ private fun <T> LazyListScope.section(
     row: @Composable (T) -> Unit,
 ) {
     if (found.isEmpty()) return
-    item(key = "$label-heading") {
+    item(key = "$name-heading") {
         Text(
-            "$label（${found.size} 件）",
+            stringResource(heading, found.size),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
         )
     }
-    items(if (showAll) found else found.take(INITIAL_COUNT), key = { "$label/${key(it)}" }) { row(it) }
+    items(if (showAll) found else found.take(INITIAL_COUNT), key = { "$name/${key(it)}" }) { row(it) }
     if (!showAll && found.size > INITIAL_COUNT) {
-        item(key = "$label-all") {
-            TextButton(onClick = onShowAll, modifier = Modifier.padding(horizontal = 4.dp)) { Text("$label をすべて表示") }
+        item(key = "$name-all") {
+            TextButton(onClick = onShowAll, modifier = Modifier.padding(horizontal = 4.dp)) { Text(stringResource(showAllLabel)) }
         }
     }
 }

@@ -3,6 +3,7 @@ package app.promezzo
 import android.app.Application
 import android.content.ComponentName
 import androidx.annotation.OptIn
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -83,8 +84,8 @@ data class NowPlaying(
 data class QueueEntry(
     val mediaId: String,
     val title: String,
-    /** アルバム名と演奏者 */
-    val subtitle: String?,
+    /** アルバム名と演奏者。ないものは除く */
+    val details: List<String>,
     val durationMs: Long?,
     val albumId: Long?,
     val trackUri: String?,
@@ -94,9 +95,9 @@ data class QueueEntry(
 data class QueueState(val entries: List<QueueEntry> = emptyList(), val currentIndex: Int = 0)
 
 /** 再生バーに出す、ゲイン曲線の状態の知らせ。 */
-enum class CurveNotice(val text: String) {
-    WAITING("解析中：ゲイン曲線ができるまで待っています"),
-    NO_CURVE("ゲイン曲線がないため、元の音量で再生しています"),
+enum class CurveNotice(@param:StringRes val text: Int) {
+    WAITING(R.string.waiting_for_curve),
+    NO_CURVE(R.string.playing_without_curve),
 }
 
 /**
@@ -511,7 +512,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             QueueEntry(
                 mediaId = item.mediaId,
                 title = meta.title?.toString().orEmpty(),
-                subtitle = listOfNotNull(meta.albumTitle, meta.artist).joinToString(" ・ ").ifEmpty { null },
+                details = listOfNotNull(meta.albumTitle, meta.artist).map { it.toString() },
                 durationMs = track?.durationMs,
                 albumId = track?.albumId,
                 trackUri = track?.uri,

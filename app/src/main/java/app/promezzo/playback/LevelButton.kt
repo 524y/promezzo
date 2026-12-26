@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import android.content.Context
 import android.os.Bundle
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
@@ -21,11 +22,11 @@ object LevelButton {
     val COMMAND = SessionCommand("app.promezzo.NEXT_LEVEL", Bundle.EMPTY)
 
     /** 今の強さが [level] のときのボタン。 */
-    fun of(level: Int): CommandButton =
+    fun of(context: Context, level: Int): CommandButton =
         CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(iconOf(level))
             // パネルには表示されず、読み上げ（TalkBack）に使われる
-            .setDisplayName("音量の調整：${ProcessingLevel.label(level)}")
+            .setDisplayName(context.getString(R.string.level_button, ProcessingLevel.label(level)))
             .setSessionCommand(COMMAND)
             // 前の曲・次の曲のボタンは置き換えず、残りの枠に出す
             .setSlots(CommandButton.SLOT_OVERFLOW)

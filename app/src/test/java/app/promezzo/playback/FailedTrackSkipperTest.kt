@@ -91,15 +91,12 @@ class FailedTrackSkipperTest {
     fun failures_countTracksUntilDismissed() {
         fun failure(id: String) = PlaybackFailure(id, "曲$id", FailureReason.FILE_NOT_FOUND, skipped = true)
         PlaybackFailures.report(failure("1"))
-        assertEquals(
-            "「曲1」を再生できないため、次の曲に進みました（ファイルが見つかりません）",
-            PlaybackFailures.latest.value!!.message,
-        )
+        assertEquals(failure("1"), PlaybackFailures.latest.value)
         PlaybackFailures.report(failure("2"))
         val shown = PlaybackFailures.latest.value!!
         PlaybackFailures.report(failure("2").copy(skipped = false))
         val latest = PlaybackFailures.latest.value!!
-        assertEquals("「曲2」など 2 曲を再生できません（ファイルが見つかりません）", latest.message)
+        assertEquals(failure("2").copy(skipped = false, count = 2), latest)
         PlaybackFailures.dismiss(shown)
         assertEquals("閉じる間に変わった知らせは残す", latest, PlaybackFailures.latest.value)
         PlaybackFailures.dismiss(latest)

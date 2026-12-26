@@ -3,9 +3,13 @@ package app.promezzo.browse
 import app.promezzo.library.Album
 import app.promezzo.library.Catalog
 import app.promezzo.library.ComposerWorks
+import app.promezzo.library.LibraryText
 import app.promezzo.library.Performance
 import app.promezzo.library.Track
 import app.promezzo.library.Work
+import app.promezzo.library.composerName
+import app.promezzo.library.heading
+import app.promezzo.library.join
 import app.promezzo.library.showsHeadings
 import app.promezzo.ui.formatDuration
 
@@ -48,7 +52,7 @@ sealed interface BrowseSelection {
  *
  * [MAX_ITEMS] 件を超える一覧は、範囲の項目（「ア〜カ」など）に分ける（[split]）。
  */
-class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
+class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private val text: LibraryText) {
 
     /** [id] の項目を開いたときの一覧。[id] の項目がなければ null。 */
     fun children(id: String): List<BrowseItem>? {
@@ -59,9 +63,9 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
 
     /** [id] の項目の中身を、範囲に分ける前のすべての項目で返す。[id] の項目がなければ null。 */
     private fun fullList(id: String): List<BrowseItem>? = when (id) {
-        ROOT -> TABS
-        COMPOSERS -> catalog.composers.map(::composerItem).ifEmpty { listOf(EMPTY) }
-        ALBUMS -> albums.map(::albumItem).ifEmpty { listOf(EMPTY) }
+        ROOT -> tabs(text)
+        COMPOSERS -> catalog.composers.map(::composerItem).ifEmpty { listOf(message(text.noMusic)) }
+        ALBUMS -> albums.map(::albumItem).ifEmpty { listOf(message(text.noMusic)) }
         MESSAGE -> emptyList()
         else -> when (typeOf(id)) {
             COMPOSER -> composer(id)?.works?.map(::workItem)
@@ -95,12 +99,14 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         val first = all[range.first]
         val last = all[range.last]
         val id = idOf(RANGE, "${range.first}-${range.last}/$listId")
-        if (first.playable) return BrowseItem(id, "${range.first + 1}〜${range.last + 1} 曲目", first.group ?: first.title)
+        if (first.playable) return BrowseItem(id, text.trackRange(range.first + 1, range.last + 1), first.group ?: first.title)
         return BrowseItem(
             id = id,
-            title = headOf(first.title, all.getOrNull(range.first - 1)?.title) + "〜" +
+            title = text.nameRange(
+                headOf(first.title, all.getOrNull(range.first - 1)?.title),
                 headOf(last.title, all.getOrNull(range.last + 1)?.title),
-            subtitle = "${first.title} 〜 ${last.title}",
+            ),
+            subtitle = text.fullNameRange(first.title, last.title),
             artwork = first.artwork,
         )
     }
@@ -124,7 +130,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
     }
 
     /** [id] の項目。なければ null。 */
-    fun item(id: String): BrowseItem? = staticItem(id) ?: when (typeOf(id)) {
+    fun item(id: String): BrowseItem? = staticItem(id, text) ?: when (typeOf(id)) {
         COMPOSER -> composer(id)?.let(::composerItem)
         WORK -> work(id)?.let(::workItem)
         PERFORMANCE -> performance(id)?.let(::performanceItem)
@@ -167,7 +173,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
     private fun album(id: String): Album? = keyOf(id).let { key -> albums.find { it.key == key } }
 
     private fun composerItem(c: ComposerWorks) =
-        BrowseItem(idOf(COMPOSER, c.key), c.title, "${c.works.size} 作品")
+        BrowseItem(idOf(COMPOSER, c.key), text.composerName(c.composer), text.works(c.works.size))
 
     /** 演奏が 1 つだけの作品は、開くとその演奏の楽章の一覧になる項目にする。 */
     private fun workItem(work: Work): BrowseItem {
@@ -177,9 +183,9 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
             id = if (single) idOf(PERFORMANCE, first.id) else idOf(WORK, work.key),
             title = work.title,
             subtitle = if (single) {
-                join(first.performer, "${first.tracks.size} 曲", formatDuration(first.durationMs))
+                text.join(first.performer, text.tracks(first.tracks.size), formatDuration(first.durationMs))
             } else {
-                "${work.performances.size} 演奏"
+                text.performances(work.performances.size)
             },
             artwork = first.tracks.first(),
         )
@@ -187,8 +193,8 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
 
     private fun performanceItem(p: Performance) = BrowseItem(
         id = idOf(PERFORMANCE, p.id),
-        title = p.performer ?: "演奏者不明",
-        subtitle = join(p.album.title, "${p.tracks.size} 曲", formatDuration(p.durationMs)),
+        title = p.performer ?: text.unknownPerformer,
+        subtitle = text.join(p.album.title, text.tracks(p.tracks.size), formatDuration(p.durationMs)),
         artwork = p.tracks.first(),
     )
 
@@ -199,7 +205,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
     private fun albumItem(album: Album) = BrowseItem(
         id = idOf(ALBUM, album.key),
         title = album.title,
-        subtitle = join(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs)),
+        subtitle = text.join(album.artist, text.tracks(album.tracks.size), formatDuration(album.durationMs)),
         artwork = album.tracks.first(),
     )
 
@@ -210,11 +216,9 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         val movements = works.flatMap { p -> p.tracks.mapIndexed { i, t -> t.id to (p to p.segment.movements[i]) } }.toMap()
         return album.tracks.map { t ->
             val (p, movement) = movements[t.id]?.takeIf { headings } ?: (null to t.title)
-            BrowseItem(idOf(TRACK, t.id.toString()), movement, formatDuration(t.durationMs), playable = true, group = p?.heading)
+            BrowseItem(idOf(TRACK, t.id.toString()), movement, formatDuration(t.durationMs), playable = true, group = p?.let(text::heading))
         }
     }
-
-    private fun join(vararg parts: String?) = parts.filterNotNull().joinToString(" ・ ")
 
     companion object {
         const val ROOT = "root"
@@ -238,18 +242,16 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         private const val MAX_HEAD = 10
 
         /** 車の画面の上部に並ぶタブ（最大 4 つで、開ける項目だけを置ける）。 */
-        val TABS = listOf(BrowseItem(COMPOSERS, "作曲家"), BrowseItem(ALBUMS, "アルバム"))
-
-        private val EMPTY = message("音楽ファイルが見つかりません")
+        fun tabs(text: LibraryText) = listOf(BrowseItem(COMPOSERS, text.composers), BrowseItem(ALBUMS, text.albums))
 
         /** 一覧の代わりに出す知らせ。選んでも再生しないよう、開くと空の一覧になる項目にする。 */
         fun message(text: String) = BrowseItem(MESSAGE, text)
 
         /** ライブラリを読み込まなくてもわかる項目。 */
-        fun staticItem(id: String): BrowseItem? = when (id) {
+        fun staticItem(id: String, text: LibraryText): BrowseItem? = when (id) {
             ROOT -> BrowseItem(ROOT, "promezzo")
             MESSAGE -> message("")
-            else -> TABS.find { it.id == id }
+            else -> tabs(text).find { it.id == id }
         }
 
         /** 曲の項目の ID か。 */

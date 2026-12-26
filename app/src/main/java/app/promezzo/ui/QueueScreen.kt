@@ -15,17 +15,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.promezzo.QueueState
+import app.promezzo.R
 
 /** 再生キューの曲の一覧。開いたときに再生中の曲が見える位置から表示する。 */
 @Composable
 fun QueueScreen(queue: QueueState, onPlay: (Int) -> Unit, onRemove: (Int) -> Unit) {
     if (queue.entries.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("キューは空です") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.queue_empty)) }
         return
     }
+    val separator = libraryText().separator
     // 再生中の曲の 1 つ前から表示する
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (queue.currentIndex - 1).coerceAtLeast(0))
     LazyColumn(state = listState) {
@@ -37,15 +40,15 @@ fun QueueScreen(queue: QueueState, onPlay: (Int) -> Unit, onRemove: (Int) -> Uni
                 leadingContent = {
                     if (entry.albumId != null && entry.trackUri != null) AlbumArt(entry.albumId, entry.trackUri, 40.dp)
                 },
-                supportingContent = entry.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                supportingContent = entry.details.ifEmpty { null }?.let { { Text(it.joinToString(separator), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (current) {
-                            Icon(AppIcons.Play, contentDescription = "現在の曲", tint = MaterialTheme.colorScheme.primary)
+                            Icon(AppIcons.Play, contentDescription = stringResource(R.string.current_track), tint = MaterialTheme.colorScheme.primary)
                         }
                         entry.durationMs?.let { Text(formatDuration(it)) }
                         IconButton(onClick = { onRemove(index) }) {
-                            Icon(AppIcons.Close, contentDescription = "キューから削除")
+                            Icon(AppIcons.Close, contentDescription = stringResource(R.string.remove_from_queue))
                         }
                     }
                 },

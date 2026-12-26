@@ -1,5 +1,6 @@
 package app.promezzo.library
 
+import app.promezzo.library.AudioFormatLabel.Summary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,12 +64,12 @@ class AudioFormatLabelTest {
         val b = track(rate = 96000, bits = 24, id = 2)
         val c = track(rate = 44100, bits = 16, id = 3)
         val d = track("audio/mpeg", bitrate = 320_000, id = 4)
-        assertEquals("FLAC 24bit/96kHz", AudioFormatLabel.summary(listOf(a, b)))
-        assertEquals("FLAC 24bit/96kHz、FLAC 16bit/44.1kHz", AudioFormatLabel.summary(listOf(a, c)))
-        assertEquals("FLAC 24bit/96kHz、FLAC 16bit/44.1kHz ほか", AudioFormatLabel.summary(listOf(a, c, d)))
+        assertEquals(Summary(listOf("FLAC 24bit/96kHz")), AudioFormatLabel.summary(listOf(a, b)))
+        assertEquals(Summary(listOf("FLAC 24bit/96kHz", "FLAC 16bit/44.1kHz")), AudioFormatLabel.summary(listOf(a, c)))
+        assertEquals(Summary(listOf("FLAC 24bit/96kHz", "FLAC 16bit/44.1kHz"), more = true), AudioFormatLabel.summary(listOf(a, c, d)))
         // Android 13 でビットレートだけが違う FLAC は「FLAC」にまとめる
         assertEquals(
-            "FLAC",
+            Summary(listOf("FLAC")),
             AudioFormatLabel.summary(listOf(track(bitrate = 900_000, id = 1), track(bitrate = 1_000_000, id = 2))),
         )
         assertNull(AudioFormatLabel.summary(listOf(track(mime = null))))

@@ -18,10 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-
-private const val PLAY = "再生"
-private const val ADD = "キューに追加"
+import app.promezzo.R
 
 /**
  * 一覧の行の「⋮」のメニュー。
@@ -33,12 +32,12 @@ private const val ADD = "キューに追加"
 fun QueueMenu(onPlay: (() -> Unit)?, onAdd: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(AppIcons.MoreVert, contentDescription = "再生とキューのメニュー") }
+        IconButton(onClick = { open = true }) { Icon(AppIcons.MoreVert, contentDescription = stringResource(R.string.queue_menu)) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onPlay != null) {
-                DropdownMenuItem(text = { Text(PLAY) }, onClick = { open = false; onPlay() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.play)) }, onClick = { open = false; onPlay() })
             }
-            DropdownMenuItem(text = { Text(ADD) }, onClick = { open = false; onAdd() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, onClick = { open = false; onAdd() })
         }
     }
 }
@@ -50,7 +49,7 @@ fun QueueButtons(onPlay: () -> Unit, onAdd: () -> Unit) {
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Button(onClick = onPlay, modifier = Modifier.weight(1f)) { Text(PLAY) }
-        OutlinedButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text(ADD) }
+        Button(onClick = onPlay, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.play)) }
+        OutlinedButton(onClick = onAdd, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.add_to_queue)) }
     }
 }

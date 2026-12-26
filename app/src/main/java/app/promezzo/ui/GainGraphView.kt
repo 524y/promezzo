@@ -27,8 +27,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.promezzo.GainGraphState
+import app.promezzo.R
 import app.promezzo.dsp.GainGraph
 import app.promezzo.dsp.ZoomWindow
 
@@ -112,12 +114,12 @@ fun GainGraphView(
 
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Legend("元の音量", inputColor)
-            Legend("処理後", outputColor)
-            if (state.targetLufs != null) Legend("目標", guideColor)
+            Legend(stringResource(R.string.graph_original), inputColor)
+            Legend(stringResource(R.string.graph_processed), outputColor)
+            if (state.targetLufs != null) Legend(stringResource(R.string.graph_target), guideColor)
             when {
-                graph == null -> Text("未解析", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                state.targetLufs == null -> Text("処理なし", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                graph == null -> Text(stringResource(R.string.not_analyzed), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                state.targetLufs == null -> Text(stringResource(R.string.graph_no_processing), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
         Canvas(
@@ -130,7 +132,7 @@ fun GainGraphView(
             drawRect(windowColor, Offset(left, 0f), frame, style = Stroke(width = 1.dp.toPx()))
         }
         Text(
-            "拡大 ${formatDuration(window.startMs)}〜${formatDuration(window.endMs)}",
+            stringResource(R.string.graph_zoom, formatDuration(window.startMs), formatDuration(window.endMs)),
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
@@ -139,12 +141,12 @@ fun GainGraphView(
             clipRect { drawLoudness(state.zoomGraph, zoom) }
         }
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("ゲイン", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text(stringResource(R.string.graph_gain), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
-            if (graph != null) Legend("曲線", curveColor)
-            Legend(state.gainDb?.let { "実際 ${formatDb(it)}" } ?: "実際", outputColor)
+            if (graph != null) Legend(stringResource(R.string.graph_curve), curveColor)
+            Legend(state.gainDb?.let { stringResource(R.string.graph_applied_value, formatDb(it)) } ?: stringResource(R.string.graph_applied), outputColor)
             Text(
-                "${GAIN_MIN.toInt()}〜+${GAIN_MAX.toInt()} dB",
+                stringResource(R.string.graph_gain_range, GAIN_MIN.toInt(), GAIN_MAX.toInt()),
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
             )

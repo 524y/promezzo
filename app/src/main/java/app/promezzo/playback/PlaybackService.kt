@@ -81,13 +81,13 @@ class PlaybackService : MediaLibraryService() {
         val browser = LibraryBrowser(this)
         val mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, Callback(this, scope, browser))
             .setSessionActivity(openAppIntent())
-            .setMediaButtonPreferences(listOf(LevelButton.of(DspController.settings.value.level)))
+            .setMediaButtonPreferences(listOf(LevelButton.of(this, DspController.settings.value.level)))
             .build()
             .also { session = it }
         // 画面とパネルのどちらで強さを変えても、パネルのボタンに反映する
         scope.launch {
             DspController.settings.collect {
-                mediaSession.setMediaButtonPreferences(listOf(LevelButton.of(it.level)))
+                mediaSession.setMediaButtonPreferences(listOf(LevelButton.of(this@PlaybackService, it.level)))
             }
         }
         // 車の画面で開いた一覧を、曲の追加・削除と、曲を読み込む権限の許可に合わせて更新する

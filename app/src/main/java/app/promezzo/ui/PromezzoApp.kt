@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -64,12 +65,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
+import app.promezzo.R
+import app.promezzo.library.composerName
+import app.promezzo.library.heading
+import app.promezzo.library.join
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.promezzo.CurveNotice
@@ -90,7 +97,7 @@ import app.promezzo.library.Work
 import app.promezzo.library.showsHeadings
 
 /** 一覧の上部のタブ */
-private enum class LibraryTab(val label: String) { COMPOSERS("作曲家"), ALBUMS("アルバム") }
+private enum class LibraryTab(@param:StringRes val label: Int) { COMPOSERS(R.string.composers), ALBUMS(R.string.albums) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,13 +139,15 @@ fun PromezzoApp(viewModel: MainViewModel) {
         open(work.performances.singleOrNull()?.let { Screen.Performance(work.key, it.id) } ?: Screen.Work(work.key))
     BackHandler(enabled = current != null) { back() }
 
+    val resources = LocalResources.current
+    val text = libraryText()
     val title = when (val screen = current?.screen) {
-        is Screen.Composer -> loaded?.composer(screen.key)?.title
+        is Screen.Composer -> loaded?.composer(screen.key)?.let { text.composerName(it.composer) }
         is Screen.Work -> loaded?.work(screen.key)?.title
         is Screen.Performance -> loaded?.work(screen.workKey)?.title
         is Screen.Album -> loaded?.album(screen.key)?.title
-        Screen.Search -> "検索"
-        Screen.Queue -> "再生キュー（${queue.entries.size} 曲）"
+        Screen.Search -> stringResource(R.string.search)
+        Screen.Queue -> stringResource(R.string.queue_title, queue.entries.size)
         null -> null
     } ?: "promezzo"
 
@@ -149,7 +158,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
         if (count == 0) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar("$count 曲をキューに追加しました")
+            snackbar.showSnackbar(resources.getQuantityString(R.plurals.added_to_queue, count, count))
         }
     }
 
@@ -157,7 +166,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     LaunchedEffect(playbackFailure) {
         val failure = playbackFailure ?: return@LaunchedEffect
         snackbar.currentSnackbarData?.dismiss()
-        snackbar.showSnackbar(failure.message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        snackbar.showSnackbar(failure.message(resources), withDismissAction = true, duration = SnackbarDuration.Indefinite)
         viewModel.dismissPlaybackFailure(failure)
     }
 
@@ -165,7 +174,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     LaunchedEffect(searchFailure) {
         val query = searchFailure ?: return@LaunchedEffect
         snackbar.currentSnackbarData?.dismiss()
-        snackbar.showSnackbar("「$query」に合う曲が見つかりません", duration = SnackbarDuration.Long)
+        snackbar.showSnackbar(resources.getString(R.string.no_track_for_query, query), duration = SnackbarDuration.Long)
         viewModel.dismissSearchFailure()
     }
 
@@ -184,23 +193,23 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     navigationIcon = {
                         if (current != null) {
                             IconButton(onClick = { back() }) {
-                                Icon(AppIcons.Back, contentDescription = "戻る")
+                                Icon(AppIcons.Back, contentDescription = stringResource(R.string.back))
                             }
                         }
                     },
                     actions = {
                         if (current?.screen == Screen.Queue) {
                             TextButton(onClick = viewModel::clearQueue, enabled = queue.entries.isNotEmpty()) {
-                                Text("すべてクリア")
+                                Text(stringResource(R.string.clear_queue))
                             }
                         } else if (loaded != null) {
                             if (current?.screen != Screen.Search) {
                                 IconButton(onClick = { searchQuery = ""; open(Screen.Search) }) {
-                                    Icon(AppIcons.Search, contentDescription = "検索")
+                                    Icon(AppIcons.Search, contentDescription = stringResource(R.string.search))
                                 }
                             }
                             IconButton(onClick = { open(Screen.Queue) }) {
-                                Icon(AppIcons.Queue, contentDescription = "再生キュー")
+                                Icon(AppIcons.Queue, contentDescription = stringResource(R.string.queue))
                             }
                         }
                     },
@@ -208,7 +217,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                 if (loaded != null && current == null) {
                     PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                         LibraryTab.entries.forEach { t ->
-                            Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) })
+                            Tab(selected = tab == t, onClick = { tab = t }, text = { Text(stringResource(t.label)) })
                         }
                     }
                 }
@@ -356,9 +365,9 @@ private fun PermissionRequest(onGranted: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("端末内の音楽ファイルを読み込むために、音楽とオーディオへのアクセスを許可してください。")
+        Text(stringResource(R.string.permission_reason))
         Button(onClick = { launcher.launch(Manifest.permission.READ_MEDIA_AUDIO) }, Modifier.padding(top = 16.dp)) {
-            Text("アクセスを許可")
+            Text(stringResource(R.string.grant_permission))
         }
     }
 }
@@ -374,7 +383,7 @@ private fun AlbumList(
 ) {
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("音楽ファイルが見つかりません")
+            Text(stringResource(R.string.no_music))
         }
         return
     }
@@ -388,6 +397,7 @@ private fun AlbumList(
 /** アルバムの行。 */
 @Composable
 fun AlbumItem(album: Album, analyzed: Set<String>, onOpen: () -> Unit, onPlay: () -> Unit, onAdd: () -> Unit) {
+    val text = libraryText()
     val first = album.tracks.first()
     ListItem(
         onClick = onOpen,
@@ -396,12 +406,12 @@ fun AlbumItem(album: Album, analyzed: Set<String>, onOpen: () -> Unit, onPlay: (
             // ListItem の各欄は要素を重ねて配置するので、複数行は Column で並べる
             Column {
                 Text(
-                    listOfNotNull(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs)).joinToString(" ・ "),
+                    text.join(album.artist, text.tracks(album.tracks.size), formatDuration(album.durationMs)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(AudioFormatLabel.summary(album.tracks), analysisLabel(album.tracks, analyzed)).joinToString(" ・ "),
+                    text.join(formatSummary(album.tracks), analysisLabel(album.tracks, analyzed)),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -478,6 +488,7 @@ private fun AlbumDetail(
 /** アルバムの画面の先頭：アルバムアート、アルバム名、再生とキューに追加のボタン。 */
 @Composable
 private fun AlbumHeader(album: Album, analyzed: Set<String>, onPlay: () -> Unit, onAdd: () -> Unit) {
+    val text = libraryText()
     val first = album.tracks.first()
     Column {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -487,12 +498,12 @@ private fun AlbumHeader(album: Album, analyzed: Set<String>, onPlay: () -> Unit,
                 Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 album.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
                 Text(
-                    listOfNotNull(
-                        "${album.tracks.size} 曲",
+                    text.join(
+                        text.tracks(album.tracks.size),
                         formatDuration(album.durationMs),
-                        AudioFormatLabel.summary(album.tracks),
+                        formatSummary(album.tracks),
                         analysisLabel(album.tracks, analyzed),
-                    ).joinToString(" ・ "),
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -512,7 +523,7 @@ private fun WorkHeading(work: Performance, onPlay: () -> Unit, onAdd: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            work.heading,
+            libraryText().heading(work),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
@@ -607,19 +618,20 @@ private fun NowPlayingBar(
             // 曲の情報と再生の操作。アルバムアートを押すと曲のアルバムを開き、曲名を押すと詳細の表示と非表示を切り替える
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.albumId != null && state.trackUri != null) {
+                    val description = stringResource(R.string.current_album)
                     AlbumArt(
                         state.albumId,
                         state.trackUri,
                         48.dp,
                         Modifier
-                            .clickable(onClickLabel = "アルバムを開く", role = Role.Button, onClick = onOpenAlbum)
-                            .semantics { contentDescription = "再生中の曲のアルバム" },
+                            .clickable(onClickLabel = stringResource(R.string.open_album), role = Role.Button, onClick = onOpenAlbum)
+                            .semantics { contentDescription = description },
                     )
                 }
                 Column(Modifier.weight(1f).clickable(onClick = onToggleDetails).padding(start = 12.dp)) {
                     Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // 解析を待っている間などは、作曲家と演奏者の代わりに知らせを表示する（パネルの高さを変えないため）
-                    (notice?.text ?: state.subtitle)?.let {
+                    (notice?.let { stringResource(it.text) } ?: state.subtitle)?.let {
                         Text(
                             it,
                             style = MaterialTheme.typography.bodySmall,
@@ -636,13 +648,13 @@ private fun NowPlayingBar(
                     }
                 }
                 IconButton(onClick = { inspectedMs = null; onPrevious() }, enabled = state.hasPrevious) {
-                    Icon(AppIcons.SkipPrevious, contentDescription = "前の曲")
+                    Icon(AppIcons.SkipPrevious, contentDescription = stringResource(R.string.previous_track))
                 }
                 IconButton(onClick = onPlayPause) {
-                    Icon(if (state.showsPause) AppIcons.Pause else AppIcons.Play, contentDescription = if (state.showsPause) "一時停止" else "再生")
+                    Icon(if (state.showsPause) AppIcons.Pause else AppIcons.Play, contentDescription = stringResource(if (state.showsPause) R.string.pause else R.string.play))
                 }
                 IconButton(onClick = onNext, enabled = state.hasNext) {
-                    Icon(AppIcons.SkipNext, contentDescription = "次の曲")
+                    Icon(AppIcons.SkipNext, contentDescription = stringResource(R.string.next_track))
                 }
             }
             if (showDetails) {
@@ -708,7 +720,7 @@ private fun LevelSelector(
         IconButton(onClick = onToggleDetails) {
             Icon(
                 if (showDetails) AppIcons.ExpandMore else AppIcons.ExpandLess,
-                contentDescription = if (showDetails) "詳細を隠す" else "詳細を表示",
+                contentDescription = stringResource(if (showDetails) R.string.hide_details else R.string.show_details),
             )
         }
     }
@@ -716,9 +728,14 @@ private fun LevelSelector(
     val preset = ProcessingLevel.presetOf(settings.level)
     Text(
         if (preset == null) {
-            "処理なしで再生"
+            stringResource(R.string.level_off_description)
         } else {
-            "目標 ${formatLufs(preset.params.targetLufs)} ・ 幅 ${preset.params.rangeLu.toInt()} LU ・ 最大 +${preset.params.maxBoostDb.toInt()} dB"
+            stringResource(
+                R.string.level_description,
+                formatLufs(preset.params.targetLufs),
+                preset.params.rangeLu.toInt(),
+                preset.params.maxBoostDb.toInt(),
+            )
         },
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

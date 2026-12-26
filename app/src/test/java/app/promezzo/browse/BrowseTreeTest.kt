@@ -1,6 +1,7 @@
 package app.promezzo.browse
 
 import app.promezzo.library.Album
+import app.promezzo.library.JapaneseText
 import app.promezzo.library.LibraryCatalog
 import app.promezzo.library.Track
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ class BrowseTreeTest {
     )
     private val b = album("2|Music/B/", "クライバー", "Symphony No. 5, Op. 67: I. Allegro", "Symphony No. 5, Op. 67: II. Andante", length = 90_000)
 
-    private fun tree(vararg albums: Album) = BrowseTree(albums.toList(), LibraryCatalog.build(albums.toList()))
+    private fun tree(vararg albums: Album) = BrowseTree(albums.toList(), LibraryCatalog.build(albums.toList()), JapaneseText)
 
     private val tree = tree(a, b)
 

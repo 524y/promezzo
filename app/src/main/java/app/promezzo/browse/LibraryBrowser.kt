@@ -16,6 +16,7 @@ import app.promezzo.R
 import app.promezzo.library.Library
 import app.promezzo.library.LibrarySearch
 import app.promezzo.library.LibraryStore
+import app.promezzo.library.ResourceLibraryText
 import app.promezzo.playback.toMediaItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,6 +24,7 @@ import kotlinx.coroutines.withContext
 /** [BrowseTree] の一覧を、再生サービスから Android Auto に渡す MediaItem にする。 */
 class LibraryBrowser(private val context: Context) {
 
+    private val text = ResourceLibraryText(context.resources)
     private var library: Library? = null
     private var tree: BrowseTree? = null
 
@@ -33,17 +35,17 @@ class LibraryBrowser(private val context: Context) {
     private val opened = mutableMapOf<String, Library?>()
 
     /** 一覧の最上位の項目。すぐに返す必要があるので、ライブラリは読み込まない。 */
-    fun root(): MediaItem = checkNotNull(BrowseTree.staticItem(BrowseTree.ROOT)).toMediaItem()
+    fun root(): MediaItem = checkNotNull(BrowseTree.staticItem(BrowseTree.ROOT, text)).toMediaItem()
 
     suspend fun item(id: String): MediaItem? =
-        (BrowseTree.staticItem(id) ?: tree()?.item(id))?.toMediaItem()
+        (BrowseTree.staticItem(id, text) ?: tree()?.item(id))?.toMediaItem()
 
     /** [id] の項目を開いたときの一覧。[id] の項目がなければ null。 */
     suspend fun children(id: String): List<MediaItem>? {
-        if (id == BrowseTree.ROOT) return BrowseTree.TABS.map { it.toMediaItem() }
+        if (id == BrowseTree.ROOT) return BrowseTree.tabs(text).map { it.toMediaItem() }
         val tree = tree()
         opened[id] = library.takeIf { tree != null }
-        val items = if (tree == null) listOf(BrowseTree.message(NO_PERMISSION)) else tree.children(id)
+        val items = if (tree == null) listOf(BrowseTree.message(context.getString(R.string.car_no_permission))) else tree.children(id)
         // 合計が 256 KB を超えると、Media3 が後ろの項目を知らせずに切り捨てる
         Log.i(TAG, "一覧：${id.substringBefore('/')} ${items?.size ?: "なし"} 件")
         return items?.map { it.toMediaItem() }
@@ -93,7 +95,7 @@ class LibraryBrowser(private val context: Context) {
         val current = LibraryStore.get(context)
         tree?.takeIf { library === current }?.let { return it }
         library = current
-        return BrowseTree(current.albums, current.catalog).also { tree = it }
+        return BrowseTree(current.albums, current.catalog, text).also { tree = it }
     }
 
     /** 一覧の大きさの上限に収まるよう、表示に使う値だけを入れる。 */
@@ -126,6 +128,5 @@ class LibraryBrowser(private val context: Context) {
 
     private companion object {
         const val TAG = "LibraryBrowser"
-        const val NO_PERMISSION = "スマホで promezzo を開いて、曲の読み込みを許可してください"
     }
 }

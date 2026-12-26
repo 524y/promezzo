@@ -11,13 +11,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import app.promezzo.analysis.AnalysisLabel
+import app.promezzo.R
+import app.promezzo.analysis.AnalysisState
 import app.promezzo.library.Track
 
 /** 曲の一覧のうち、解析が済んだ曲の数の表示（「解析済み」「解析 3/8 曲」「未解析」）。 */
-fun analysisLabel(tracks: List<Track>, analyzed: Set<String>): String =
-    AnalysisLabel.of(tracks.count { it.id.toString() in analyzed }, tracks.size)
+@Composable
+fun analysisLabel(tracks: List<Track>, analyzed: Set<String>): String {
+    val count = tracks.count { it.id.toString() in analyzed }
+    return when (AnalysisState.of(count, tracks.size)) {
+        AnalysisState.DONE -> stringResource(R.string.analyzed)
+        AnalysisState.PARTIAL -> stringResource(R.string.partly_analyzed, count, tracks.size)
+        AnalysisState.NONE -> stringResource(R.string.not_analyzed)
+    }
+}
 
 /** 曲の行の曲名の色。再生中・一時停止中の曲は、再生キューの画面と同じ色で示す。 */
 @Composable
@@ -28,12 +37,12 @@ fun trackTitleColor(current: Boolean): Color = if (current) MaterialTheme.colorS
 fun TrackTrailing(track: Track, analyzed: Set<String>, current: Boolean, onAdd: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (current) {
-            Icon(AppIcons.Play, contentDescription = "現在の曲", tint = MaterialTheme.colorScheme.primary)
+            Icon(AppIcons.Play, contentDescription = stringResource(R.string.current_track), tint = MaterialTheme.colorScheme.primary)
         }
         if (track.id.toString() in analyzed) {
             Icon(
                 AppIcons.Check,
-                contentDescription = "解析済み",
+                contentDescription = stringResource(R.string.analyzed),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )

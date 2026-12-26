@@ -1,6 +1,9 @@
 package app.promezzo.playback
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.media3.common.PlaybackException
+import app.promezzo.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,12 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * @property fileSpecific その曲だけの問題か。false なら、次の曲に進んでも同じ問題が起きる
  */
-enum class FailureReason(val text: String, val fileSpecific: Boolean) {
-    FILE_NOT_FOUND("ファイルが見つかりません", true),
-    NO_PERMISSION("ファイルを読み込む権限がありません", false),
-    UNREADABLE("ファイルを読み込めません", true),
-    UNSUPPORTED("対応していない形式か、ファイルが壊れています", true),
-    OTHER("再生中に問題が起きました", false);
+enum class FailureReason(@param:StringRes val text: Int, val fileSpecific: Boolean) {
+    FILE_NOT_FOUND(R.string.failure_file_not_found, true),
+    NO_PERMISSION(R.string.failure_no_permission, false),
+    UNREADABLE(R.string.failure_unreadable, true),
+    UNSUPPORTED(R.string.failure_unsupported, true),
+    OTHER(R.string.failure_other, false);
 
     companion object {
         /** @param errorCode [PlaybackException.errorCode]。1000 ごとに種類が分かれている */
@@ -46,12 +49,14 @@ data class PlaybackFailure(
     val count: Int = 1,
 ) {
 
-    val message: String
-        get() {
-            val tracks = if (count == 1) "「$title」" else "「$title」など $count 曲"
-            val result = if (skipped) "を再生できないため、次の曲に進みました" else "を再生できません"
-            return "$tracks$result（${reason.text}）"
+    fun message(resources: Resources): String {
+        val reason = resources.getString(reason.text)
+        return if (count == 1) {
+            resources.getString(if (skipped) R.string.failure_one_skipped else R.string.failure_one, title, reason)
+        } else {
+            resources.getString(if (skipped) R.string.failure_many_skipped else R.string.failure_many, title, count, reason)
         }
+    }
 }
 
 /**

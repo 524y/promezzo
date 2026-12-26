@@ -21,24 +21,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.ComposerWorks
 import app.promezzo.library.Performance
 import app.promezzo.library.Work
+import app.promezzo.library.composerName
+import app.promezzo.library.join
 
 @Composable
 fun ComposerList(composers: List<ComposerWorks>, listState: LazyListState, onOpen: (ComposerWorks) -> Unit) {
+    val text = libraryText()
     if (composers.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("音楽ファイルが見つかりません") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text.noMusic) }
         return
     }
     LazyColumn(state = listState) {
         items(composers, key = { it.key }) { c ->
             ListItem(
                 onClick = { onOpen(c) },
-                supportingContent = { Text("${c.works.size} 作品") },
+                supportingContent = { Text(text.works(c.works.size)) },
             ) {
-                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text.composerName(c.composer), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             HorizontalDivider()
         }
@@ -70,6 +72,7 @@ fun WorkItem(
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
 ) {
+    val text = libraryText()
     val first = work.performances.first()
     ListItem(
         onClick = onOpen,
@@ -78,9 +81,9 @@ fun WorkItem(
             Column {
                 Text(
                     if (work.performances.size > 1) {
-                        "${work.performances.size} 演奏"
+                        text.performances(work.performances.size)
                     } else {
-                        listOfNotNull(first.performer, "${first.tracks.size} 曲", formatDuration(first.durationMs)).joinToString(" ・ ")
+                        text.join(first.performer, text.tracks(first.tracks.size), formatDuration(first.durationMs))
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -106,6 +109,7 @@ fun PerformanceList(
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
 ) {
+    val text = libraryText()
     LazyColumn {
         items(work.performances, key = { it.id }) { p ->
             val first = p.tracks.first()
@@ -116,8 +120,7 @@ fun PerformanceList(
                     Column {
                         Text(p.album.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            listOfNotNull("${p.tracks.size} 曲", formatDuration(p.durationMs), AudioFormatLabel.summary(p.tracks))
-                                .joinToString(" ・ "),
+                            text.join(text.tracks(p.tracks.size), formatDuration(p.durationMs), formatSummary(p.tracks)),
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                         )
@@ -126,7 +129,7 @@ fun PerformanceList(
                 },
                 trailingContent = { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) },
             ) {
-                Text(p.performer ?: "演奏者不明", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(p.performer ?: text.unknownPerformer, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             HorizontalDivider()
         }
@@ -143,6 +146,7 @@ fun MovementList(
     onAdd: () -> Unit,
     onAddTrack: (Int) -> Unit,
 ) {
+    val text = libraryText()
     val first = performance.tracks.first()
     LazyColumn {
         item(key = "header") {
@@ -154,12 +158,12 @@ fun MovementList(
                     performance.segment.composer?.let { Text(it.displayName, style = MaterialTheme.typography.bodyMedium) }
                     performance.performer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
                     Text(
-                        listOfNotNull(
+                        text.join(
                             performance.album.title,
                             formatDuration(performance.durationMs),
-                            AudioFormatLabel.summary(performance.tracks),
+                            formatSummary(performance.tracks),
                             analysisLabel(performance.tracks, analyzed),
-                        ).joinToString(" ・ "),
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 4.dp),
                     )

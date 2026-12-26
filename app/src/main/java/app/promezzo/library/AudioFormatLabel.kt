@@ -45,18 +45,20 @@ object AudioFormatLabel {
         return parts.joinToString(" ")
     }
 
-    /** アルバムの表示用の文字列。曲によって違う場合は、種類を「、」で並べる（多い場合は 2 種類まで）。 */
-    fun summary(tracks: List<Track>): String? {
+    /** 複数の曲の音源の種類。[more] は、[labels] のほかにも種類があるか */
+    data class Summary(val labels: List<String>, val more: Boolean = false)
+
+    /** アルバムの音源の種類。曲によって違う場合は 2 種類まで。 */
+    fun summary(tracks: List<Track>): Summary? {
         val labels = tracks.mapNotNull { of(it) }.distinct()
         if (labels.isEmpty()) return null
         // ビットレートだけが違う場合（Android 13 の可逆形式や非可逆形式）は、形式の名前だけにまとめる
         val codecs = tracks.mapNotNull { codec(it.mimeType, it.bitrate) }.distinct()
         val sameFormat = tracks.map { it.sampleRate to it.bitsPerSample }.distinct().size == 1
         return when {
-            labels.size == 1 -> labels[0]
-            codecs.size == 1 && sameFormat && tracks.first().sampleRate == null -> codecs[0]
-            labels.size <= 2 -> labels.joinToString("、")
-            else -> labels.take(2).joinToString("、") + " ほか"
+            labels.size == 1 -> Summary(labels)
+            codecs.size == 1 && sameFormat && tracks.first().sampleRate == null -> Summary(codecs)
+            else -> Summary(labels.take(2), more = labels.size > 2)
         }
     }
 
