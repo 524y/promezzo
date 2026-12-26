@@ -45,6 +45,7 @@ import kotlin.math.roundToInt
  * すべてのコントローラーに共通なので、車に接続している間は、スマホの通知とロック画面のアートにも印が付く。
  *
  * 曲に画像が埋め込まれていないときは、アプリの画面と同じ画像（[AlbumArtLoader]。同じフォルダーの画像など）に合成する。
+ * それもないときは、音符を描いた画像を作って合成する。
  */
 class LevelBadge(
     private val context: Context,
@@ -97,12 +98,18 @@ class LevelBadge(
                     !connected -> sessionPlayer.replaceArtwork(null)
                     // 曲が変わった直後は、ファイルを読むまでわからない。同じ画像の曲で印が消えないよう、前の差し替えを残す
                     source != null -> {
-                        val badged = badged(source, level)
-                        sessionPlayer.replaceArtwork(
-                            badged?.let { data -> CurveWaitingPlayer.ArtworkReplacement(data) { source.isArtworkOf(it) } },
-                        )
-                        val kind = if (source is Source.Embedded) "埋め込み" else "アルバムの画像"
-                        Log.i(TAG, "強さ $level の印：$kind、合成後 ${badged?.size} バイト")
+                        val art = load(source)
+                        val badged = withContext(Dispatchers.Default) {
+                            val bitmap = draw(art ?: placeholder(), level)
+                            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                        }
+                        sessionPlayer.replaceArtwork(CurveWaitingPlayer.ArtworkReplacement(badged) { source.isArtworkOf(it) })
+                        val kind = when {
+                            art == null -> "代わりの画像"
+                            source is Source.Embedded -> "埋め込み"
+                            else -> "アルバムの画像"
+                        }
+                        Log.i(TAG, "強さ $level の印：$kind、合成後 ${badged.size} バイト")
                     }
                 }
             }
@@ -138,25 +145,33 @@ class LevelBadge(
     private val MediaMetadata.albumId: Long?
         get() = extras?.takeIf { it.containsKey(EXTRA_ALBUM_ID) }?.getLong(EXTRA_ALBUM_ID)
 
-    /** 画像 [source] に [level] の印を合成した JPEG。画像がないか、読めなければ null。 */
+    /** [source] の画像。画像がないか、読めなければ null。 */
     @OptIn(UnstableApi::class)
-    private suspend fun badged(source: Source, level: Int): ByteArray? = try {
-        val bitmap = when (source) {
+    private suspend fun load(source: Source): Bitmap? = try {
+        when (source) {
             is Source.Embedded ->
                 DataSourceBitmapLoader.Builder(context).setMaximumOutputDimension(SIZE_PX).build().decodeBitmap(source.data).await()
             is Source.Stored ->
                 withContext(Dispatchers.IO) { AlbumArtLoader.load(context, source.albumId, source.trackUri, SIZE_PX) }
-        }
-        bitmap?.let {
-            withContext(Dispatchers.Default) {
-                ByteArrayOutputStream().also { out -> draw(it, level).compress(Bitmap.CompressFormat.JPEG, 90, out) }.toByteArray()
-            }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "アルバムアートを読めない", e)
         null
+    }
+
+    /** アルバムアートがない曲の画像。Android Auto が画像のない曲に出すものに似せる。 */
+    private fun placeholder(): Bitmap {
+        val bitmap = createBitmap(SIZE_PX, SIZE_PX)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(PLACEHOLDER_COLOR)
+        context.getDrawable(R.drawable.ic_no_artwork)?.run {
+            val margin = ((1 - PLACEHOLDER_NOTE_SIZE) / 2 * SIZE_PX).roundToInt()
+            setBounds(margin, margin, SIZE_PX - margin, SIZE_PX - margin)
+            draw(canvas)
+        }
+        return bitmap
     }
 
     private fun draw(source: Bitmap, level: Int): Bitmap {
@@ -257,5 +272,9 @@ class LevelBadge(
         const val MARK_SIZE = 0.11f
 
         const val BADGE_COLOR = 0xFF141414.toInt()
+
+        /** アルバムアートがない曲の画像の背景と、音符の大きさ（一辺に対する割合） */
+        const val PLACEHOLDER_COLOR = 0xFF929795.toInt()
+        const val PLACEHOLDER_NOTE_SIZE = 0.5f
     }
 }
