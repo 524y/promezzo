@@ -374,3 +374,9 @@ promezzo-67 の実機確認（Desktop Head Unit）：
 
 promezzo-68 の実機確認（Desktop Head Unit）で、どちらも想定どおりだった。画像のある曲との間を移動した直後の約 0.3〜0.6 秒だけ、
 新しい曲名と前の画像が一緒に出ることがあった。
+
+## Gemini からの再生のため、検索語での再生に対応するアプリとして登録する（2026-12-26 に実装、実機では未確認）
+
+Gemini に頼んでも、依頼が promezzo に届かないことが多い（上の promezzo-66 の確認）。Google の資料では、一部のシステムで
+`MEDIA_PLAY_FROM_SEARCH` の intent-filter が必要とされているので、`MainActivity` に追加した。画面にこの依頼が届いたときも、
+MediaSession に届いたときと同じ方法で探して再生する。Gemini がこの登録を送り先の判断に使うかはわからない。

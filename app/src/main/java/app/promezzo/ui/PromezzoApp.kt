@@ -100,6 +100,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val dspSettings by viewModel.dspSettings.collectAsStateWithLifecycle()
     val curveNotice by viewModel.curveNotice.collectAsStateWithLifecycle()
     val playbackFailure by viewModel.playbackFailure.collectAsStateWithLifecycle()
+    val searchFailure by viewModel.searchFailure.collectAsStateWithLifecycle()
     val gainGraph by viewModel.gainGraph.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle()
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
@@ -158,6 +159,14 @@ fun PromezzoApp(viewModel: MainViewModel) {
         snackbar.currentSnackbarData?.dismiss()
         snackbar.showSnackbar(failure.message, withDismissAction = true, duration = SnackbarDuration.Indefinite)
         viewModel.dismissPlaybackFailure(failure)
+    }
+
+    // 音声などで頼まれた曲がないことを知らせる
+    LaunchedEffect(searchFailure) {
+        val query = searchFailure ?: return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar("「$query」に合う曲が見つかりません", duration = SnackbarDuration.Long)
+        viewModel.dismissSearchFailure()
     }
 
     Scaffold(

@@ -276,9 +276,7 @@ class PlaybackService : MediaLibraryService() {
             // どんな検索語が届いたかを調べられるよう、記録する
             request?.requestMetadata?.let { r ->
                 if (r.searchQuery == null && r.mediaUri == null) return@let
-                @Suppress("DEPRECATION") // 型がわからない値も、そのまま文字列にする
-                val extras = r.extras?.let { e -> e.keySet().associateWith { e.get(it) } }
-                Log.i(TAG, "検索での再生の操作：「${r.searchQuery}」 ${r.mediaUri} $extras（${controller.packageName}）")
+                Log.i(TAG, "検索での再生の操作：「${r.searchQuery}」 ${r.mediaUri} ${describeExtras(r.extras)}（${controller.packageName}）")
             }
             return when {
                 request != null && BrowseTree.isTrackId(request.mediaId) -> scope.future { select(request.mediaId) }
@@ -291,16 +289,8 @@ class PlaybackService : MediaLibraryService() {
         private fun MediaItem.isPlayAnything(): Boolean =
             mediaId.isEmpty() && requestMetadata.mediaUri == null && requestMetadata.searchQuery.isNullOrBlank()
 
-        /** 音声などの検索語。相手が曲名や演奏者を分けて渡したときは、元の検索語で見つからない場合に使う。 */
-        private fun MediaItem.searchQueries(): List<String> {
-            val query = requestMetadata.searchQuery
-            if (mediaId.isNotEmpty() || query.isNullOrBlank()) return emptyList()
-            val extras = requestMetadata.extras
-            val artist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST).orEmpty()
-            val names = listOf(MediaStore.EXTRA_MEDIA_TITLE, MediaStore.EXTRA_MEDIA_ALBUM)
-                .mapNotNull { extras?.getString(it)?.ifBlank { null } }
-            return (listOf(query) + names.map { "$artist $it" } + names).distinct()
-        }
+        private fun MediaItem.searchQueries(): List<String> =
+            if (mediaId.isEmpty()) voiceQueries(requestMetadata.searchQuery, requestMetadata.extras) else emptyList()
 
         @OptIn(UnstableApi::class)
         private suspend fun search(queries: List<String>): MediaSession.MediaItemsWithStartPosition =

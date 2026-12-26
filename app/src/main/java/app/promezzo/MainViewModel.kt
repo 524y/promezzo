@@ -36,6 +36,7 @@ import app.promezzo.playback.PlaybackFailures
 import app.promezzo.playback.PlaybackService
 import app.promezzo.playback.toMediaItems
 import app.promezzo.queue.QueueStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,6 +163,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var controller: MediaController? = null
 
+    /** 再生サービスに接続したら完了する */
+    private val connected = CompletableDeferred<MediaController>()
+
     /** 再生中の曲の音源の種類を調べるための、MediaStore の ID から曲への対応 */
     private var tracksById: Map<String, Track> = emptyMap()
 
@@ -194,6 +198,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             restoreQueue()
             publish(c)
             publishQueue(c)
+            connected.complete(c)
             // 再生位置はイベントが発生しないので定期的に反映する
             while (isActive) {
                 awaitNextUpdate()
@@ -329,6 +334,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.setMediaItems(items, startIndex, 0L)
         c.prepare()
         c.play()
+    }
+
+    private val _searchFailure = MutableStateFlow<String?>(null)
+
+    /** 音声などの依頼で見つからなかった検索語。知らせたら [dismissSearchFailure] で消す */
+    val searchFailure: StateFlow<String?> = _searchFailure.asStateFlow()
+
+    fun dismissSearchFailure() {
+        _searchFailure.value = null
+    }
+
+    private var searchPlayJob: Job? = null
+
+    /**
+     * 検索語 [queries] を順に試して、最初に見つかった作品、アルバム、曲を再生する。空なら、今のキューか前回のキューを再生する。
+     * ライブラリの読み込み（権限がなければ、許可されるまで）とサービスへの接続を待つ。
+     */
+    fun playFromSearch(queries: List<String>) {
+        searchPlayJob?.cancel()
+        searchPlayJob = viewModelScope.launch {
+            val c = connected.await()
+            val loaded = _library.first { it is LibraryState.Loaded } as LibraryState.Loaded
+            // 後から前回のキューに置き換わらないよう、先に戻しておく
+            restoreQueue()
+            if (queries.isEmpty()) {
+                if (!showsPause(c)) c.play()
+                return@launch
+            }
+            when (val found = withContext(Dispatchers.Default) { queries.firstNotNullOfOrNull(loaded.search::findPlayable) }) {
+                is LibrarySearch.Playable.InPerformance -> play(found.performance, 0)
+                is LibrarySearch.Playable.InAlbum -> play(found.album, found.index)
+                null -> _searchFailure.value = queries.first()
+            }
+        }
     }
 
     /** キューの [index] の曲に移って、先頭から再生する。 */
