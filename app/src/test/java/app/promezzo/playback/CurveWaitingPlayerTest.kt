@@ -135,7 +135,7 @@ class CurveWaitingPlayerTest {
         val art = byteArrayOf(1, 2)
         val badged = byteArrayOf(3)
         fake.metadata = metadata(art)
-        player.replaceArtwork(art, badged)
+        player.replaceArtwork(CurveWaitingPlayer.ArtworkReplacement(badged) { art.contentEquals(it.artworkData) })
         assertArrayEquals(badged, reported.last().artworkData)
         assertArrayEquals(badged, player.mediaMetadata.artworkData)
         assertEquals("曲", player.mediaMetadata.title)
@@ -152,8 +152,18 @@ class CurveWaitingPlayerTest {
         }
 
         fake.metadata = metadata(art)
-        player.replaceArtwork(null, null)
+        player.replaceArtwork(null)
         assertArrayEquals(art, reported.last().artworkData)
         assertArrayEquals(art, player.mediaMetadata.artworkData)
+    }
+
+    @Test
+    fun missingArtwork_isAddedForMatchingTracks() = withPlayer { player ->
+        fake.metadata = metadata(null)
+        player.replaceArtwork(CurveWaitingPlayer.ArtworkReplacement(byteArrayOf(3)) { it.artworkData == null })
+        assertArrayEquals(byteArrayOf(3), player.mediaMetadata.artworkData)
+        assertEquals(MediaMetadata.PICTURE_TYPE_FRONT_COVER, player.mediaMetadata.artworkDataType)
+        fake.metadata = metadata(byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(9), player.mediaMetadata.artworkData)
     }
 }

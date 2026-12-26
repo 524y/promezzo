@@ -14,6 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import app.promezzo.library.AlbumArtLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,8 @@ import kotlin.math.roundToInt
  *
  * 車の画面の地図の横に出る小さい再生パネルには、アプリがボタンやアイコンを追加できないため。アルバムアートは MediaSession で
  * すべてのコントローラーに共通なので、車に接続している間は、スマホの通知とロック画面のアートにも印が付く。
- * アルバムアートが埋め込まれていない曲では何もしない。
+ *
+ * 曲に画像が埋め込まれていないときは、アプリの画面と同じ画像（[AlbumArtLoader]。同じフォルダーの画像など）に合成する。
  */
 class LevelBadge(
     private val context: Context,
@@ -43,8 +45,17 @@ class LevelBadge(
     private val scope: CoroutineScope,
 ) {
 
-    /** 再生中の曲に埋め込まれているアルバムアート */
-    private val artwork = MutableStateFlow<ByteArray?>(null)
+    /** 再生中の曲のアルバムアートの元 */
+    private sealed interface Source {
+        /** 曲に埋め込まれた画像 */
+        class Embedded(val data: ByteArray) : Source
+
+        /** 端末のアルバムの画像 */
+        data class Stored(val albumId: Long, val trackUri: String) : Source
+    }
+
+    /** null は、曲がないか、曲のファイルを読む前で、画像が埋め込まれているかがまだわからない */
+    private val source = MutableStateFlow<Source?>(null)
     private val connected = MutableStateFlow(false)
     private val connection = CarConnection(context).type
     private val connectionObserver = Observer<Int> {
@@ -54,27 +65,37 @@ class LevelBadge(
     private var job: Job? = null
 
     private val listener = object : Player.Listener {
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            artwork.value = mediaMetadata.artworkData
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_TRACKS_CHANGED,
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                )
+            ) {
+                updateSource()
+            }
         }
     }
 
     fun start() {
         connection.observeForever(connectionObserver)
         player.addListener(listener)
-        artwork.value = player.mediaMetadata.artworkData
+        updateSource()
         val level = DspController.settings.map { it.level }.distinctUntilChanged()
         job = scope.launch {
-            combine(connected, level, artwork, ::Triple).collectLatest { (connected, level, original) ->
+            combine(connected, level, source, ::Triple).collectLatest { (connected, level, source) ->
                 when {
-                    !connected -> sessionPlayer.replaceArtwork(null, null)
-                    // 曲が変わった直後は、ファイルを読むまでアートがない。同じ画像の曲で印が消えないよう、前の差し替えを残す
-                    original != null -> {
-                        val badged = badged(original, level)
-                        sessionPlayer.replaceArtwork(original, badged)
-                        Log.i(TAG, "強さ $level の印：元の画像 ${original.size} バイト、合成後 ${badged?.size} バイト")
+                    !connected -> sessionPlayer.replaceArtwork(null)
+                    // 曲が変わった直後は、ファイルを読むまでわからない。同じ画像の曲で印が消えないよう、前の差し替えを残す
+                    source != null -> {
+                        val badged = badged(source, level)
+                        sessionPlayer.replaceArtwork(
+                            badged?.let { data -> CurveWaitingPlayer.ArtworkReplacement(data) { source.isArtworkOf(it) } },
+                        )
+                        val kind = if (source is Source.Embedded) "埋め込み" else "アルバムの画像"
+                        Log.i(TAG, "強さ $level の印：$kind、合成後 ${badged?.size} バイト")
                     }
-                    else -> Log.i(TAG, "アルバムアートが埋め込まれていない、または読み込み中")
                 }
             }
         }
@@ -86,13 +107,42 @@ class LevelBadge(
         connection.removeObserver(connectionObserver)
     }
 
-    /** 画像 [original] に [level] の印を合成した JPEG。画像を読めなければ null。 */
+    private fun updateSource() {
+        val metadata = player.mediaMetadata
+        val embedded = metadata.artworkData
+        // STATE_IDLE ではファイルを読まないので、埋め込みの画像を待たない
+        val loading = player.currentTracks.isEmpty && player.playbackState != Player.STATE_IDLE
+        source.value = when {
+            embedded != null -> (source.value as? Source.Embedded)?.takeIf { it.data === embedded } ?: Source.Embedded(embedded)
+            loading -> null
+            else -> metadata.albumId?.let { albumId ->
+                player.currentMediaItem?.localConfiguration?.uri?.let { Source.Stored(albumId, it.toString()) }
+            }
+        }
+    }
+
+    /** [metadata] の曲のアルバムアートが、この画像か。 */
+    private fun Source.isArtworkOf(metadata: MediaMetadata): Boolean = when (this) {
+        is Source.Embedded -> data.contentEquals(metadata.artworkData)
+        is Source.Stored -> metadata.artworkData == null && metadata.albumId == albumId
+    }
+
+    private val MediaMetadata.albumId: Long?
+        get() = extras?.takeIf { it.containsKey(EXTRA_ALBUM_ID) }?.getLong(EXTRA_ALBUM_ID)
+
+    /** 画像 [source] に [level] の印を合成した JPEG。画像がないか、読めなければ null。 */
     @OptIn(UnstableApi::class)
-    private suspend fun badged(original: ByteArray, level: Int): ByteArray? = try {
-        val loader = DataSourceBitmapLoader.Builder(context).setMaximumOutputDimension(SIZE_PX).build()
-        val bitmap = loader.decodeBitmap(original).await()
-        withContext(Dispatchers.Default) {
-            ByteArrayOutputStream().also { draw(bitmap, level).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    private suspend fun badged(source: Source, level: Int): ByteArray? = try {
+        val bitmap = when (source) {
+            is Source.Embedded ->
+                DataSourceBitmapLoader.Builder(context).setMaximumOutputDimension(SIZE_PX).build().decodeBitmap(source.data).await()
+            is Source.Stored ->
+                withContext(Dispatchers.IO) { AlbumArtLoader.load(context, source.albumId, source.trackUri, SIZE_PX) }
+        }
+        bitmap?.let {
+            withContext(Dispatchers.Default) {
+                ByteArrayOutputStream().also { out -> draw(it, level).compress(Bitmap.CompressFormat.JPEG, 90, out) }.toByteArray()
+            }
         }
     } catch (e: CancellationException) {
         throw e

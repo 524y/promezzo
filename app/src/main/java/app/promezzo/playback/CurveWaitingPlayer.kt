@@ -94,8 +94,8 @@ class CurveWaitingPlayer(
         chain.hold.paused = !playWhenReady
     }
 
-    /** アルバムアートの差し替え。[original] の画像の曲では、代わりに [replacement] を伝える。 */
-    private class ArtworkReplacement(val original: ByteArray, val replacement: ByteArray)
+    /** コントローラーに伝えるアルバムアートの差し替え。[appliesTo] が true を返す metadata の曲で、[data] の画像を伝える。 */
+    class ArtworkReplacement(val data: ByteArray, val appliesTo: (MediaMetadata) -> Boolean)
 
     private var artwork: ArtworkReplacement? = null
 
@@ -103,19 +103,19 @@ class CurveWaitingPlayer(
     private var replacedMetadata: Pair<MediaMetadata, MediaMetadata>? = null
 
     /**
-     * 埋め込まれたアルバムアートが [original] の曲で、コントローラーに [replacement] の画像を伝える。どちらかが null なら元に戻す。
-     * 別の画像の曲に変わったときは、次に呼ばれるまで元の画像を伝える。
+     * アルバムアートを差し替えて、コントローラーに知らせる。null なら元に戻す。
+     * 対象でない曲に変わったときは、次に呼ばれるまで元の画像を伝える。
      */
     @OptIn(UnstableApi::class)
-    fun replaceArtwork(original: ByteArray?, replacement: ByteArray?) {
+    fun replaceArtwork(replacement: ArtworkReplacement?) {
         val before = mediaMetadata
-        artwork = if (original != null && replacement != null) ArtworkReplacement(original, replacement) else null
+        artwork = replacement
         replacedMetadata = null
         val after = mediaMetadata
         if (before == after) return
         val events = Player.Events(FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build())
         for (filter in filters.values.toList()) {
-            filter.onMediaMetadataChanged(after)
+            filter.notifyMetadata(after)
             filter.onEvents(this, events)
         }
     }
@@ -125,8 +125,9 @@ class CurveWaitingPlayer(
     private fun withArtwork(metadata: MediaMetadata): MediaMetadata {
         val current = artwork ?: return metadata
         replacedMetadata?.let { (from, to) -> if (from === metadata) return to }
-        if (!current.original.contentEquals(metadata.artworkData)) return metadata
-        val replaced = metadata.buildUpon().setArtworkData(current.replacement, metadata.artworkDataType).build()
+        if (!current.appliesTo(metadata)) return metadata
+        val type = metadata.artworkDataType ?: MediaMetadata.PICTURE_TYPE_FRONT_COVER
+        val replaced = metadata.buildUpon().setArtworkData(current.data, type).build()
         replacedMetadata = metadata to replaced
         return replaced
     }
@@ -178,6 +179,9 @@ class CurveWaitingPlayer(
                 delegate.onEvents(this@CurveWaitingPlayer, Player.Events(events))
             }
         }
+
+        /** 差し替え済みの metadata を、そのまま届ける。 */
+        fun notifyMetadata(metadata: MediaMetadata) = delegate.onMediaMetadataChanged(metadata)
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sync(fromEvent = true, reason)
 

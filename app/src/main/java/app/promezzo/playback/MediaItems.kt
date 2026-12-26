@@ -30,6 +30,7 @@ fun Track.toMediaItem(workId: String? = null): MediaItem =
                 .setExtras(
                     Bundle().apply {
                         putString(EXTRA_CACHE_KEY, cacheKey)
+                        putLong(EXTRA_ALBUM_ID, albumId)
                         workId?.let { putString(EXTRA_WORK_ID, it) }
                     },
                 )
@@ -59,6 +60,9 @@ fun SavedQueue.toMediaItems(tracksById: Map<String, Track>): MediaItemsWithStart
 
 /** MediaMetadata の extras に入れる、解析結果のキャッシュの照合用のキー */
 const val EXTRA_CACHE_KEY = "app.promezzo.CACHE_KEY"
+
+/** MediaMetadata の extras に入れる、MediaStore のアルバムの ID */
+const val EXTRA_ALBUM_ID = "app.promezzo.ALBUM_ID"
 
 /** MediaItem の extras に入れる、作品の ID */
 const val EXTRA_WORK_ID = "app.promezzo.WORK_ID"
