@@ -2,8 +2,15 @@ package app.promezzo.library
 
 /** 作曲家。辞書にある作曲家は id で、辞書にない作曲家はタグの表記を正規化した文字列で区別する。 */
 data class Composer(val key: String, val displayName: String) {
+
+    /** 辞書の項目。辞書にない作曲家は null */
+    val entry: ComposerDirectory.Entry?
+        get() = if (key.startsWith(ID_PREFIX)) ComposerDirectory.entry(key.removePrefix(ID_PREFIX)) else null
+
     companion object {
-        fun of(entry: ComposerDirectory.Entry) = Composer("id:${entry.id}", entry.displayName)
+        private const val ID_PREFIX = "id:"
+
+        fun of(entry: ComposerDirectory.Entry) = Composer("$ID_PREFIX${entry.id}", entry.displayName)
 
         /** 辞書にない作曲家。生没年を取り除き、「/」で同じ名前を併記していれば 1 つにする。 */
         fun raw(tag: String): Composer? {

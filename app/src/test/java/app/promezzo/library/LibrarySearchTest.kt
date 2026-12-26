@@ -1,0 +1,106 @@
+package app.promezzo.library
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibrarySearchTest {
+
+    private var nextId = 1L
+
+    private fun album(title: String, artist: String, composer: String?, vararg titles: String) = Album(
+        key = title, title = title, artist = artist,
+        tracks = titles.mapIndexed { i, t ->
+            Track(
+                id = nextId, uri = "u", title = t, artist = artist, composer = composer, album = title, albumId = 1,
+                albumArtist = artist, discNumber = 1, trackNumber = i + 1, durationMs = 60_000L * nextId++, mimeType = null,
+                bitrate = null, relativePath = "Music/$title/",
+            )
+        },
+    )
+
+    private val ninth = album(
+        "Complete Symphonies", "Herbert von Karajan", "Ludwig van Beethoven",
+        "Symphony No. 9 in D minor, Op. 125: I. Allegro", "Symphony No. 9 in D minor, Op. 125: II. Molto vivace",
+    )
+    private val fifth = album(
+        "運命・田園", "小澤征爾", "ベートーヴェン",
+        "交響曲第5番 ハ短調 作品67 第1楽章", "交響曲第5番 ハ短調 作品67 第2楽章",
+    )
+    private val fifthEnglish = album(
+        "Beethoven", "Carlos Kleiber", "Beethoven",
+        "Symphony No. 5 in C minor, Op. 67: I. Allegro", "Symphony No. 5 in C minor, Op. 67: II. Andante",
+    )
+    private val sonata = album(
+        "Piano Works", "内田光子", "Mozart",
+        "ピアノ・ソナタ第11番 K.331 第1楽章", "ピアノ・ソナタ第11番 K.331 第2楽章",
+    )
+    private val dvorak = album("ヴァイオリン名曲集", "Josef Suk", null, "Dvořák: Romance", "Bach: Partita No. 15")
+
+    private val albums = listOf(ninth, fifth, fifthEnglish, sonata, dvorak)
+    private val search = LibrarySearch(albums, LibraryCatalog.build(albums))
+
+    private fun albumsOf(query: String) = search.search(query).albums.map { it.title }
+    private fun songsOf(query: String) = search.search(query).songs.map { it.album.title to it.index }
+    private fun workCount(query: String) = search.search(query).works.size
+
+    @Test
+    fun findsByEveryWordInAnyOrderAndField() {
+        assertEquals(listOf("Complete Symphonies" to 1), songsOf("vivace karajan"))
+        assertEquals(1, workCount("karajan symphony"))
+        assertTrue(search.search("karajan mozart").isEmpty)
+    }
+
+    @Test
+    fun findsComposerByAlias() {
+        val expected = setOf("Complete Symphonies", "運命・田園", "Beethoven")
+        for (q in listOf("beethoven", "ベートーヴェン", "ベートーベン", "べーとーべん", "ＢＥＥＴＨＯＶＥＮ")) {
+            assertEquals(q, expected, albumsOf(q).toSet())
+        }
+        assertEquals(listOf("ヴァイオリン名曲集" to 0), songsOf("dvorak"))
+        assertEquals(listOf("ヴァイオリン名曲集" to 0), songsOf("ドヴォルザーク"))
+    }
+
+    @Test
+    fun findsNumberInOtherNotations() {
+        for (q in listOf("第九", "第9", "交響曲第9番", "交響曲 9", "symphony 9", "No.9", "karajan 第九")) {
+            assertEquals(q, listOf("Complete Symphonies" to 0, "Complete Symphonies" to 1), songsOf(q))
+            assertEquals(q, 1, workCount(q))
+        }
+    }
+
+    @Test
+    fun digitsMatchOnlyWholeNumbers() {
+        assertTrue(songsOf("symphony 5").none { it.first == "Complete Symphonies" })
+        assertTrue(songsOf("partita 5").isEmpty())
+        assertEquals(listOf("ヴァイオリン名曲集" to 1), songsOf("partita 15"))
+    }
+
+    @Test
+    fun findsJapaneseWithDifferentSeparators() {
+        for (q in listOf("ピアノソナタ", "ピアノ・ソナタ", "ぴあのそなた", "K331", "k.331", "K 331", "piano sonata")) {
+            assertEquals(q, listOf("Piano Works" to 0, "Piano Works" to 1), songsOf(q))
+        }
+        assertEquals(listOf("ヴァイオリン名曲集"), albumsOf("バイオリン"))
+    }
+
+    @Test
+    fun mergesPerformancesIntoOneWork() {
+        val works = search.search("運命").works
+        assertEquals(setOf("運命・田園", "Beethoven"), works.single().performances.map { it.album.title }.toSet())
+        // 別々の演奏の演奏者とアルバム名の組み合わせでは一致しない
+        assertEquals(0, workCount("運命 kleiber"))
+        assertEquals(1, workCount("交響曲第5番 kleiber"))
+    }
+
+    @Test
+    fun putsNameMatchesFirst() {
+        assertEquals("Beethoven", albumsOf("beethoven").first())
+    }
+
+    @Test
+    fun blankQueryFindsNothing() {
+        assertTrue(search.search(" 　").isEmpty)
+        assertTrue(search.search("・").isEmpty)
+    }
+}

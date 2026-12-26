@@ -30,11 +30,16 @@ object WorkIdentity {
         a.any { (kind, value) -> kind != "no" && b[kind] == value }
 
     /** 番号の付いた曲種（組曲のように、番号だけでは作品を区別できない曲種は含めない）。言語の違う作品名（「Symphony No. 5」と「交響曲第5番」）を同じ作品とみなすために使う。 */
-    fun genre(text: String): String? {
+    fun genre(text: String): String? = findGenre(text)?.first
+
+    /** [genre] の曲種の、ほかの言語や表記での名前（「交響曲」なら「symphony」など）。曲種がわからなければ空。 */
+    fun genreNames(text: String): List<String> = findGenre(text)?.second.orEmpty().map { it.trim() }
+
+    private fun findGenre(text: String): Pair<String, List<String>>? {
         val folded = TextNorm.fold(text)
         // 抜粋や編曲（「… from Symphony No. 9」「交響曲第9番より」）は、その作品とはみなさない
         if (EXCERPT.containsMatchIn(folded)) return null
-        return GENRES.firstOrNull { (_, words) -> words.any { folded.contains(it) } }?.first
+        return GENRES.firstOrNull { (_, words) -> words.any { folded.contains(it) } }
     }
 
     private val CATALOGS: List<Pair<String, Regex>> = listOf(
