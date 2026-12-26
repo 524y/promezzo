@@ -99,4 +99,11 @@ class LibraryCatalogTest {
         fun ids(locale: Locale) = LibraryCatalog.build(albums, locale).composers.flatMap { c -> c.works.map { Triple(c.key, it.key, it.performances.single().id) } }.toSet()
         assertEquals(ids(Locale.ENGLISH), ids(Locale.JAPANESE))
     }
+
+    @Test
+    fun workKeyDoesNotDependOnAlbumOrder() {
+        val albums = listOf("運命", "Fifth").map { album(it, listOf("Symphony No. 5, Op. 67"), composer = "Beethoven") }
+        fun key(list: List<Album>) = LibraryCatalog.build(list, Locale.ENGLISH).composers.single().works.single().key
+        assertEquals(key(albums), key(albums.reversed()))
+    }
 }

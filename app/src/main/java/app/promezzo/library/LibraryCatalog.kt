@@ -109,7 +109,8 @@ object LibraryCatalog {
         return groups.map { g ->
             val first = g.first()
             Work(
-                key = "${first.segment.composer?.key ?: ComposerWorks.UNKNOWN_KEY}|${first.id}",
+                // アルバムの並び順は言語で変わるので、最初の演奏ではなく、並び順によらない演奏の ID を使う
+                key = "${first.segment.composer?.key ?: ComposerWorks.UNKNOWN_KEY}|${g.minOf { it.id }}",
                 title = first.segment.title,
                 composer = first.segment.composer,
                 performances = removeDuplicates(g).sortedWith(compareBy(collator) { it.performer.orEmpty() }),
