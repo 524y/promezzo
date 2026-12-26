@@ -48,13 +48,12 @@ fun ComposerList(composers: List<ComposerWorks>, listState: LazyListState, onOpe
 @Composable
 fun WorkList(
     works: List<Work>,
-    listState: LazyListState,
     analyzed: Set<String>,
     onOpen: (Work) -> Unit,
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
 ) {
-    LazyColumn(state = listState) {
+    LazyColumn {
         items(works, key = { it.key }) { work ->
             val first = work.performances.first()
             ListItem(

@@ -55,7 +55,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,41 +96,35 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
     val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
-    var showQueue by rememberSaveable { mutableStateOf(false) }
-    var openAlbumKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var composerKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var workKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var performanceId by rememberSaveable { mutableStateOf<String?>(null) }
-    // 開いて戻ったときにスクロール位置を戻せるよう、一覧の状態をここで持つ
+    var screens by rememberSaveable(stateSaver = ScreenStackSaver) { mutableStateOf(ScreenStack()) }
+    // 開いて戻ったときにスクロール位置を戻せるよう、タブの一覧の状態をここで持つ。開いた画面の状態は screenStates が持つ
     val albumListState = rememberLazyListState()
     val composerListState = rememberLazyListState()
-    val workListState = rememberSaveable(composerKey, saver = LazyListState.Saver) { LazyListState() }
+    val screenStates = rememberSaveableStateHolder()
 
     val loaded = library as? LibraryState.Loaded
-    val openAlbum = loaded?.albums?.find { it.key == openAlbumKey }
-    val composer = loaded?.catalog?.composers?.find { it.key == composerKey }
-    val work = composer?.works?.find { it.key == workKey }
-    val performance = work?.performances?.find { it.id == performanceId }
-
-    // 1 つ前の階層に戻る。演奏が 1 つだけの作品は演奏の一覧を飛ばしたので、作品の一覧に戻る
-    fun back() {
-        when {
-            showQueue -> showQueue = false
-            tab == LibraryTab.ALBUMS -> openAlbumKey = null
-            performance != null -> {
-                performanceId = null
-                if (work.performances.size == 1) workKey = null
-            }
-            work != null -> workKey = null
-            else -> composerKey = null
-        }
+    // 曲の削除などで表示するものがなくなった画面は、履歴から除く
+    val shown = remember(screens, loaded) {
+        if (loaded == null) ScreenStack() else screens.retain { loaded.has(it) }
     }
-    val canGoBack = showQueue || if (tab == LibraryTab.ALBUMS) openAlbum != null else composer != null
-    BackHandler(enabled = canGoBack) { back() }
+    val current = shown.top
 
-    val title = if (showQueue) "再生キュー（${queue.entries.size} 曲）" else when (tab) {
-        LibraryTab.ALBUMS -> openAlbum?.title
-        LibraryTab.COMPOSERS -> work?.title ?: composer?.title
+    fun show(next: ScreenStack) {
+        val kept = next.entries.map { it.id }.toSet()
+        screens.entries.filter { it.id !in kept }.forEach { screenStates.removeState(it.id) }
+        screens = next
+    }
+    fun open(screen: Screen) = show(shown.push(screen))
+    fun back() = show(shown.pop())
+    BackHandler(enabled = current != null) { back() }
+
+    val title = when (val screen = current?.screen) {
+        is Screen.Composer -> loaded?.composer(screen.key)?.title
+        is Screen.Work -> loaded?.work(screen.key)?.title
+        is Screen.Performance -> loaded?.work(screen.workKey)?.title
+        is Screen.Album -> loaded?.album(screen.key)?.title
+        Screen.Queue -> "再生キュー（${queue.entries.size} 曲）"
+        null -> null
     } ?: "promezzo"
 
     // キューに追加したことを知らせる。続けて追加したら、前の知らせを待たずに置き換える
@@ -157,25 +153,25 @@ fun PromezzoApp(viewModel: MainViewModel) {
                 TopAppBar(
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
-                        if (canGoBack) {
+                        if (current != null) {
                             IconButton(onClick = { back() }) {
                                 Icon(AppIcons.Back, contentDescription = "戻る")
                             }
                         }
                     },
                     actions = {
-                        if (showQueue) {
+                        if (current?.screen == Screen.Queue) {
                             TextButton(onClick = viewModel::clearQueue, enabled = queue.entries.isNotEmpty()) {
                                 Text("すべてクリア")
                             }
                         } else if (loaded != null) {
-                            IconButton(onClick = { showQueue = true }) {
+                            IconButton(onClick = { open(Screen.Queue) }) {
                                 Icon(AppIcons.Queue, contentDescription = "再生キュー")
                             }
                         }
                     },
                 )
-                if (loaded != null && !canGoBack) {
+                if (loaded != null && current == null) {
                     PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                         LibraryTab.entries.forEach { t ->
                             Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) })
@@ -206,64 +202,95 @@ fun PromezzoApp(viewModel: MainViewModel) {
             when (val state = library) {
                 LibraryState.NeedsPermission -> PermissionRequest(onGranted = viewModel::refreshLibrary)
                 LibraryState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is LibraryState.Loaded -> if (showQueue) {
-                    QueueScreen(queue, onPlay = viewModel::playQueueItem, onRemove = viewModel::removeQueueItem)
-                } else when (tab) {
-                    LibraryTab.ALBUMS ->
-                        if (openAlbum != null) {
-                            AlbumDetail(
-                                openAlbum,
-                                state.catalog.segmentsByAlbum[openAlbum.key].orEmpty(),
-                                analyzed,
-                                onPlay = { index -> viewModel.play(openAlbum, index) },
-                                onAdd = { added(viewModel.addToQueue(openAlbum)) },
-                                onAddTrack = { index -> added(viewModel.addToQueue(openAlbum, index)) },
-                                onPlayWork = { viewModel.play(it, 0) },
-                                onAddWork = { added(viewModel.addToQueue(it)) },
-                            )
-                        } else {
-                            AlbumList(
-                                state.albums,
-                                albumListState,
-                                analyzed,
-                                onOpen = { openAlbumKey = it.key },
-                                onPlay = { viewModel.play(it, 0) },
-                                onAdd = { added(viewModel.addToQueue(it)) },
-                            )
+                is LibraryState.Loaded -> if (current == null) {
+                    when (tab) {
+                        LibraryTab.ALBUMS -> AlbumList(
+                            state.albums,
+                            albumListState,
+                            analyzed,
+                            onOpen = { open(Screen.Album(it.key)) },
+                            onPlay = { viewModel.play(it, 0) },
+                            onAdd = { added(viewModel.addToQueue(it)) },
+                        )
+                        LibraryTab.COMPOSERS ->
+                            ComposerList(state.catalog.composers, composerListState, onOpen = { open(Screen.Composer(it.key)) })
+                    }
+                } else {
+                    screenStates.SaveableStateProvider(current.id) {
+                        when (val screen = current.screen) {
+                            is Screen.Composer -> state.composer(screen.key)?.let { composer ->
+                                WorkList(
+                                    composer.works,
+                                    analyzed,
+                                    // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
+                                    onOpen = { w ->
+                                        open(w.performances.singleOrNull()?.let { Screen.Performance(w.key, it.id) } ?: Screen.Work(w.key))
+                                    },
+                                    onPlay = { viewModel.play(it, 0) },
+                                    onAdd = { added(viewModel.addToQueue(it)) },
+                                )
+                            }
+                            is Screen.Work -> state.work(screen.key)?.let { work ->
+                                PerformanceList(
+                                    work,
+                                    analyzed,
+                                    onOpen = { open(Screen.Performance(work.key, it.id)) },
+                                    onPlay = { viewModel.play(it, 0) },
+                                    onAdd = { added(viewModel.addToQueue(it)) },
+                                )
+                            }
+                            is Screen.Performance -> state.performance(screen)?.let { performance ->
+                                MovementList(
+                                    performance,
+                                    analyzed,
+                                    onPlay = { index -> viewModel.play(performance, index) },
+                                    onAdd = { added(viewModel.addToQueue(performance)) },
+                                    onAddTrack = { index -> added(viewModel.addToQueue(performance, index)) },
+                                )
+                            }
+                            is Screen.Album -> state.album(screen.key)?.let { album ->
+                                AlbumDetail(
+                                    album,
+                                    state.catalog.segmentsByAlbum[album.key].orEmpty(),
+                                    analyzed,
+                                    onPlay = { index -> viewModel.play(album, index) },
+                                    onAdd = { added(viewModel.addToQueue(album)) },
+                                    onAddTrack = { index -> added(viewModel.addToQueue(album, index)) },
+                                    onPlayWork = { viewModel.play(it, 0) },
+                                    onAddWork = { added(viewModel.addToQueue(it)) },
+                                )
+                            }
+                            Screen.Queue ->
+                                QueueScreen(queue, onPlay = viewModel::playQueueItem, onRemove = viewModel::removeQueueItem)
                         }
-                    LibraryTab.COMPOSERS -> when {
-                        performance != null -> MovementList(
-                            performance,
-                            analyzed,
-                            onPlay = { index -> viewModel.play(performance, index) },
-                            onAdd = { added(viewModel.addToQueue(performance)) },
-                            onAddTrack = { index -> added(viewModel.addToQueue(performance, index)) },
-                        )
-                        work != null -> PerformanceList(
-                            work,
-                            analyzed,
-                            onOpen = { performanceId = it.id },
-                            onPlay = { viewModel.play(it, 0) },
-                            onAdd = { added(viewModel.addToQueue(it)) },
-                        )
-                        composer != null -> WorkList(
-                            composer.works,
-                            workListState,
-                            analyzed,
-                            onOpen = { w ->
-                                workKey = w.key
-                                // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
-                                performanceId = w.performances.singleOrNull()?.id
-                            },
-                            onPlay = { viewModel.play(it, 0) },
-                            onAdd = { added(viewModel.addToQueue(it)) },
-                        )
-                        else -> ComposerList(state.catalog.composers, composerListState, onOpen = { composerKey = it.key })
                     }
                 }
             }
         }
     }
+}
+
+private val ScreenStackSaver = listSaver<ScreenStack, String>(
+    save = { it.toStrings() },
+    restore = { ScreenStack.fromStrings(it) },
+)
+
+private fun LibraryState.Loaded.composer(key: String) = catalog.composers.find { it.key == key }
+
+private fun LibraryState.Loaded.work(key: String) = catalog.composers.firstNotNullOfOrNull { c -> c.works.find { it.key == key } }
+
+private fun LibraryState.Loaded.performance(screen: Screen.Performance) =
+    work(screen.workKey)?.performances?.find { it.id == screen.id }
+
+private fun LibraryState.Loaded.album(key: String) = albums.find { it.key == key }
+
+/** 画面に表示するものが、今の一覧にあるか。 */
+private fun LibraryState.Loaded.has(screen: Screen): Boolean = when (screen) {
+    is Screen.Composer -> composer(screen.key) != null
+    is Screen.Work -> work(screen.key) != null
+    is Screen.Performance -> performance(screen) != null
+    is Screen.Album -> album(screen.key) != null
+    Screen.Queue -> true
 }
 
 @Composable
