@@ -125,6 +125,7 @@ fun PerformanceList(
 fun MovementList(
     performance: Performance,
     analyzed: Set<String>,
+    currentTrackId: Long?,
     onPlay: (Int) -> Unit,
     onAdd: () -> Unit,
     onAddTrack: (Int) -> Unit,
@@ -155,14 +156,15 @@ fun MovementList(
             HorizontalDivider()
         }
         itemsIndexed(performance.tracks, key = { _, t -> t.id }) { index, track ->
+            val current = track.id == currentTrackId
             ListItem(
                 onClick = { onPlay(index) },
                 leadingContent = {
                     Text("${index + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(28.dp))
                 },
-                trailingContent = { TrackTrailing(track, analyzed, onAdd = { onAddTrack(index) }) },
+                trailingContent = { TrackTrailing(track, analyzed, current, onAdd = { onAddTrack(index) }) },
             ) {
-                Text(performance.segment.movements[index])
+                Text(performance.segment.movements[index], color = trackTitleColor(current))
             }
         }
     }

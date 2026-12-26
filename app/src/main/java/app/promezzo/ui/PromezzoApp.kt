@@ -62,6 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,8 +79,11 @@ import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.dsp.ZoomWindow
 import app.promezzo.playback.DspSettings
 import app.promezzo.library.Album
+import app.promezzo.library.AlbumRow
+import app.promezzo.library.AlbumRows
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
+import app.promezzo.library.Track
 import app.promezzo.library.showsHeadings
 
 /** 一覧の上部のタブ */
@@ -189,6 +195,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     onNext = { viewModel.next() },
                     onPrevious = { viewModel.previous() },
                     onSeek = { viewModel.seekTo(it) },
+                    onOpenAlbum = {
+                        loaded?.albumOf(nowPlaying.trackId)?.let { open(Screen.Album(it.key, nowPlaying.trackId)) }
+                    },
                     dspSettings = dspSettings,
                     gainGraph = gainGraph,
                     showDetails = showDetails,
@@ -243,6 +252,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 MovementList(
                                     performance,
                                     analyzed,
+                                    nowPlaying.trackId,
                                     onPlay = { index -> viewModel.play(performance, index) },
                                     onAdd = { added(viewModel.addToQueue(performance)) },
                                     onAddTrack = { index -> added(viewModel.addToQueue(performance, index)) },
@@ -253,6 +263,8 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                     album,
                                     state.catalog.segmentsByAlbum[album.key].orEmpty(),
                                     analyzed,
+                                    nowPlaying.trackId,
+                                    scrollToTrackId = screen.trackId,
                                     onPlay = { index -> viewModel.play(album, index) },
                                     onAdd = { added(viewModel.addToQueue(album)) },
                                     onAddTrack = { index -> added(viewModel.addToQueue(album, index)) },
@@ -283,6 +295,8 @@ private fun LibraryState.Loaded.performance(screen: Screen.Performance) =
     work(screen.workKey)?.performances?.find { it.id == screen.id }
 
 private fun LibraryState.Loaded.album(key: String) = albums.find { it.key == key }
+
+private fun LibraryState.Loaded.albumOf(trackId: Long?) = albums.find { a -> a.tracks.any { it.id == trackId } }
 
 /** 画面に表示するものが、今の一覧にあるか。 */
 private fun LibraryState.Loaded.has(screen: Screen): Boolean = when (screen) {
@@ -363,12 +377,16 @@ private fun AlbumList(
 /**
  * アルバムの曲の一覧。作品が複数あるアルバムでは、作品の名前を見出しにする（推定した作品の区切りの確認にもなる）。
  * 見出しのメニューで、その作品だけを再生・キューに追加できる。
+ *
+ * @param scrollToTrackId 開いたときに見える位置までスクロールする曲。null なら先頭から表示する
  */
 @Composable
 private fun AlbumDetail(
     album: Album,
     works: List<Performance>,
     analyzed: Set<String>,
+    currentTrackId: Long?,
+    scrollToTrackId: Long?,
     onPlay: (Int) -> Unit,
     onAdd: () -> Unit,
     onAddTrack: (Int) -> Unit,
@@ -376,82 +394,123 @@ private fun AlbumDetail(
     onAddWork: (Performance) -> Unit,
 ) {
     val multiDisc = album.tracks.map { it.discNumber }.distinct().size > 1
-    val first = album.tracks.first()
-    // 曲の ID から、その曲で始まる作品
-    val workStarts = if (works.showsHeadings()) {
-        works.associateBy { it.tracks.first().id }
-    } else {
-        emptyMap()
+    val rows = remember(album, works) { AlbumRows.build(album, works) }
+    val headings = works.showsHeadings()
+    val movementNames = remember(works) { works.flatMap { p -> p.tracks.map { it.id }.zip(p.segment.movements) }.toMap() }
+    // 別の画面から戻ったときは、この位置ではなく、前に表示していた位置に戻る
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = AlbumRows.scrollIndex(rows, scrollToTrackId))
+    LazyColumn(state = listState) {
+        items(
+            rows,
+            key = { row ->
+                when (row) {
+                    AlbumRow.Header -> "header"
+                    is AlbumRow.Heading -> "work-${row.work.id}"
+                    is AlbumRow.Song -> row.track.id
+                }
+            },
+        ) { row ->
+            when (row) {
+                AlbumRow.Header -> AlbumHeader(album, analyzed, onPlay = { onPlay(0) }, onAdd = onAdd)
+                is AlbumRow.Heading -> WorkHeading(row.work, onPlay = { onPlayWork(row.work) }, onAdd = { onAddWork(row.work) })
+                is AlbumRow.Song -> SongRow(
+                    row.track,
+                    movementName = if (headings) movementNames[row.track.id] else null,
+                    multiDisc = multiDisc,
+                    analyzed = analyzed,
+                    current = row.track.id == currentTrackId,
+                    onPlay = { onPlay(row.index) },
+                    onAdd = { onAddTrack(row.index) },
+                )
+            }
+        }
     }
-    val movementNames = works.flatMap { p -> p.tracks.map { it.id }.zip(p.segment.movements) }.toMap()
-    LazyColumn {
-        item(key = "header") {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                AlbumArt(first.albumId, first.uri, 120.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    album.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
-                    Text(
-                        listOfNotNull(
-                            "${album.tracks.size} 曲",
-                            formatDuration(album.durationMs),
-                            AudioFormatLabel.summary(album.tracks),
-                            analysisLabel(album.tracks, analyzed),
-                        ).joinToString(" ・ "),
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-            QueueButtons(onPlay = { onPlay(0) }, onAdd = onAdd)
-            HorizontalDivider()
-        }
-        album.tracks.forEachIndexed { index, track ->
-            workStarts[track.id]?.let { p ->
-                item(key = "work-${p.id}") {
-                    // メニューのボタンの右端を、曲の行のメニュー（ListItem の余白 16 dp）とそろえる
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            p.heading,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        QueueMenu(onPlay = { onPlayWork(p) }, onAdd = { onAddWork(p) })
-                    }
-                }
-            }
-            item(key = track.id) {
-                ListItem(
-                    onClick = { onPlay(index) },
-                    leadingContent = {
-                        Text(
-                            if (multiDisc) "${track.discNumber}-${track.trackNumber}" else "${track.trackNumber}",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.width(36.dp),
-                        )
-                    },
-                    supportingContent = {
-                        Column {
-                            if (workStarts.isNotEmpty() && movementNames[track.id] != track.title) {
-                                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
-                            AudioFormatLabel.of(track)?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
-                    },
-                    trailingContent = { TrackTrailing(track, analyzed, onAdd = { onAddTrack(index) }) },
-                ) {
-                    Text(if (workStarts.isNotEmpty()) movementNames[track.id] ?: track.title else track.title)
-                }
+}
+
+/** アルバムの画面の先頭：アルバムアート、アルバム名、再生とキューに追加のボタン。 */
+@Composable
+private fun AlbumHeader(album: Album, analyzed: Set<String>, onPlay: () -> Unit, onAdd: () -> Unit) {
+    val first = album.tracks.first()
+    Column {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            AlbumArt(first.albumId, first.uri, 120.dp)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(album.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                album.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+                Text(
+                    listOfNotNull(
+                        "${album.tracks.size} 曲",
+                        formatDuration(album.durationMs),
+                        AudioFormatLabel.summary(album.tracks),
+                        analysisLabel(album.tracks, analyzed),
+                    ).joinToString(" ・ "),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
+        QueueButtons(onPlay = onPlay, onAdd = onAdd)
+        HorizontalDivider()
+    }
+}
+
+/** 作品の見出し。 */
+@Composable
+private fun WorkHeading(work: Performance, onPlay: () -> Unit, onAdd: () -> Unit) {
+    // メニューのボタンの右端を、曲の行のメニュー（ListItem の余白 16 dp）とそろえる
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            work.heading,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        QueueMenu(onPlay = onPlay, onAdd = onAdd)
+    }
+}
+
+/**
+ * アルバムの曲の行。
+ *
+ * @param movementName 作品の見出しがあるアルバムでの楽章名。見出しがなければ null
+ */
+@Composable
+private fun SongRow(
+    track: Track,
+    movementName: String?,
+    multiDisc: Boolean,
+    analyzed: Set<String>,
+    current: Boolean,
+    onPlay: () -> Unit,
+    onAdd: () -> Unit,
+) {
+    ListItem(
+        onClick = onPlay,
+        leadingContent = {
+            Text(
+                if (multiDisc) "${track.discNumber}-${track.trackNumber}" else "${track.trackNumber}",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.width(36.dp),
+            )
+        },
+        supportingContent = {
+            Column {
+                if (movementName != null && movementName != track.title) {
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(listOfNotNull(track.composer, track.artist).joinToString(" / "), maxLines = 1)
+                AudioFormatLabel.of(track)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        },
+        trailingContent = { TrackTrailing(track, analyzed, current, onAdd = onAdd) },
+    ) {
+        Text(movementName ?: track.title, color = trackTitleColor(current))
     }
 }
 
@@ -463,6 +522,7 @@ private fun NowPlayingBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
+    onOpenAlbum: () -> Unit,
     dspSettings: DspSettings,
     gainGraph: GainGraphState,
     showDetails: Boolean,
@@ -486,33 +546,34 @@ private fun NowPlayingBar(
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            // 曲の情報と再生の操作。曲の情報を押すと詳細の表示と非表示を切り替える
+            // 曲の情報と再生の操作。アルバムアートを押すと曲のアルバムを開き、曲名を押すと詳細の表示と非表示を切り替える
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).clickable(onClick = onToggleDetails),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.albumId != null && state.trackUri != null) {
-                        AlbumArt(state.albumId, state.trackUri, 48.dp)
-                        Spacer(Modifier.width(12.dp))
+                if (state.albumId != null && state.trackUri != null) {
+                    AlbumArt(
+                        state.albumId,
+                        state.trackUri,
+                        48.dp,
+                        Modifier
+                            .clickable(onClickLabel = "アルバムを開く", role = Role.Button, onClick = onOpenAlbum)
+                            .semantics { contentDescription = "再生中の曲のアルバム" },
+                    )
+                }
+                Column(Modifier.weight(1f).clickable(onClick = onToggleDetails).padding(start = 12.dp)) {
+                    Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // 解析を待っている間などは、作曲家と演奏者の代わりに知らせを表示する（パネルの高さを変えないため）
+                    (notice?.text ?: state.subtitle)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (notice != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(state.title.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // 解析を待っている間などは、作曲家と演奏者の代わりに知らせを表示する（パネルの高さを変えないため）
-                        (notice?.text ?: state.subtitle)?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (notice != null) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        // 演奏者の名前が長くても見えるよう、音源の種類は別の行にする
-                        if (showDetails) {
-                            state.format?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    // 演奏者の名前が長くても見えるよう、音源の種類は別の行にする
+                    if (showDetails) {
+                        state.format?.let {
+                            Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

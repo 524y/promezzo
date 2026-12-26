@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.promezzo.QueueState
@@ -53,7 +52,7 @@ fun QueueScreen(queue: QueueState, onPlay: (Int) -> Unit, onRemove: (Int) -> Uni
             ) {
                 Text(
                     entry.title,
-                    color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                    color = trackTitleColor(current),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

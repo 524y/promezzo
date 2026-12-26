@@ -67,6 +67,8 @@ data class NowPlaying(
     val durationMs: Long = 0,
     /** 音源の種類（例：「FLAC 24bit/96kHz」） */
     val format: String? = null,
+    /** 曲の MediaStore の ID。一覧にない曲（削除された曲など）は null */
+    val trackId: Long? = null,
     /** アルバムアートの読み込み用 */
     val albumId: Long? = null,
     val trackUri: String? = null,
@@ -489,6 +491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 positionMs = player.currentPosition,
                 durationMs = player.duration.coerceAtLeast(0),
                 format = track?.let { AudioFormatLabel.of(it) },
+                trackId = track?.id,
                 albumId = track?.albumId,
                 trackUri = track?.uri,
             )
