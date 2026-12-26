@@ -43,6 +43,8 @@ import java.util.IdentityHashMap
  * 待っている間にイヤホンなどが外れたときと、ほかのアプリが再生を始めたときは、待つのをやめる。Player はすでに
  * 止まっているので、Player が自分で一時停止するのに任せると、待ち終わったときにスピーカーから鳴り始めてしまう。
  * どちらの知らせも音声フォーカスを取得していないと届かないので、待ち始めるときに取得する（[takeAudioFocus]）。
+ *
+ * コントローラーに伝えるアルバムアートも、ここで差し替える（[replaceArtwork]。[LevelBadge] が使う）。
  */
 class CurveWaitingPlayer(
     player: Player,
@@ -90,6 +92,43 @@ class CurveWaitingPlayer(
     /** 再生する意図がない間は、曲線を待つ時間に数えない（[CurveHold.paused]）。 */
     private fun updateHoldPaused() {
         chain.hold.paused = !playWhenReady
+    }
+
+    /** アルバムアートの差し替え。[original] の画像の曲では、代わりに [replacement] を伝える。 */
+    private class ArtworkReplacement(val original: ByteArray, val replacement: ByteArray)
+
+    private var artwork: ArtworkReplacement? = null
+
+    /** 最後に差し替えた metadata と、差し替える前の metadata（metadata は何度も読まれるので、毎回作り直さない） */
+    private var replacedMetadata: Pair<MediaMetadata, MediaMetadata>? = null
+
+    /**
+     * 埋め込まれたアルバムアートが [original] の曲で、コントローラーに [replacement] の画像を伝える。どちらかが null なら元に戻す。
+     * 別の画像の曲に変わったときは、次に呼ばれるまで元の画像を伝える。
+     */
+    @OptIn(UnstableApi::class)
+    fun replaceArtwork(original: ByteArray?, replacement: ByteArray?) {
+        val before = mediaMetadata
+        artwork = if (original != null && replacement != null) ArtworkReplacement(original, replacement) else null
+        replacedMetadata = null
+        val after = mediaMetadata
+        if (before == after) return
+        val events = Player.Events(FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build())
+        for (filter in filters.values.toList()) {
+            filter.onMediaMetadataChanged(after)
+            filter.onEvents(this, events)
+        }
+    }
+
+    override fun getMediaMetadata(): MediaMetadata = withArtwork(super.getMediaMetadata())
+
+    private fun withArtwork(metadata: MediaMetadata): MediaMetadata {
+        val current = artwork ?: return metadata
+        replacedMetadata?.let { (from, to) -> if (from === metadata) return to }
+        if (!current.original.contentEquals(metadata.artworkData)) return metadata
+        val replaced = metadata.buildUpon().setArtworkData(current.replacement, metadata.artworkDataType).build()
+        replacedMetadata = metadata to replaced
+        return replaced
     }
 
     override fun getPlayWhenReady(): Boolean = gate.reportedPlayWhenReady(super.getPlayWhenReady())
@@ -150,7 +189,8 @@ class CurveWaitingPlayer(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
             delegate.onMediaItemTransition(mediaItem, reason)
         override fun onTracksChanged(tracks: Tracks) = delegate.onTracksChanged(tracks)
-        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = delegate.onMediaMetadataChanged(mediaMetadata)
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
+            delegate.onMediaMetadataChanged(withArtwork(mediaMetadata))
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) =
             delegate.onPlaylistMetadataChanged(mediaMetadata)
         override fun onIsLoadingChanged(isLoading: Boolean) = delegate.onIsLoadingChanged(isLoading)

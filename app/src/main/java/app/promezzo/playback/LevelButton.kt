@@ -32,7 +32,7 @@ object LevelButton {
             .build()
 
     @DrawableRes
-    private fun iconOf(level: Int): Int = when (ProcessingLevel.presetOf(level)) {
+    fun iconOf(level: Int): Int = when (ProcessingLevel.presetOf(level)) {
         null -> R.drawable.ic_level_off
         Preset.LOW -> R.drawable.ic_level_low
         Preset.HIGH -> R.drawable.ic_level_high

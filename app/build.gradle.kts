@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.car.app)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

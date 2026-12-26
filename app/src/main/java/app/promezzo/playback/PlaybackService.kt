@@ -53,6 +53,7 @@ class PlaybackService : MediaLibraryService() {
     private var curveCoordinator: CurveCoordinator? = null
     private var queueRecorder: QueueRecorder? = null
     private var waitLock: WakeWaitLock? = null
+    private var levelBadge: LevelBadge? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -100,6 +101,7 @@ class PlaybackService : MediaLibraryService() {
             sessionPlayer.canAnalyze = it::canAnalyze
         }
         queueRecorder = QueueRecorder(player, scope).also { it.start() }
+        levelBadge = LevelBadge(this, player, sessionPlayer, scope).also { it.start() }
         // 次の曲に進んだときに、ゲイン曲線がなければ待つよう、sessionPlayer を操作する
         sessionPlayer.addListener(FailedTrackSkipper(sessionPlayer))
     }
@@ -122,6 +124,8 @@ class PlaybackService : MediaLibraryService() {
         curveCoordinator = null
         queueRecorder?.stop()
         queueRecorder = null
+        levelBadge?.stop()
+        levelBadge = null
         scope.cancel()
         waitLock?.release()
         waitLock = null

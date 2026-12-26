@@ -1,5 +1,6 @@
 package app.promezzo.playback
 
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import app.promezzo.dsp.DspChain
 import app.promezzo.dsp.GainCurve
@@ -8,6 +9,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,5 +121,39 @@ class CurveWaitingPlayerTest {
         makeCurve()
         waitForPoll()
         assertTrue("ユーザーが再生を押したときは、スピーカーで鳴らす", fake.playWhenReady)
+    }
+
+    private fun metadata(artwork: ByteArray?) = MediaMetadata.Builder()
+        .setTitle("曲").setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()
+
+    @Test
+    fun replacedArtwork_isReportedToListenersAndGetter() = withPlayer { player ->
+        val reported = mutableListOf<MediaMetadata>()
+        player.addListener(object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { reported += mediaMetadata }
+        })
+        val art = byteArrayOf(1, 2)
+        val badged = byteArrayOf(3)
+        fake.metadata = metadata(art)
+        player.replaceArtwork(art, badged)
+        assertArrayEquals(badged, reported.last().artworkData)
+        assertArrayEquals(badged, player.mediaMetadata.artworkData)
+        assertEquals("曲", player.mediaMetadata.title)
+
+        // 同じ画像の次の曲では、曲が変わったときの知らせから差し替わっている
+        fake.metadata = metadata(art.clone())
+        assertArrayEquals(badged, reported.last().artworkData)
+
+        // 別の画像の曲と、画像のない曲には影響しない
+        for (other in listOf(byteArrayOf(9), null)) {
+            fake.metadata = metadata(other)
+            assertArrayEquals(other, reported.last().artworkData)
+            assertArrayEquals(other, player.mediaMetadata.artworkData)
+        }
+
+        fake.metadata = metadata(art)
+        player.replaceArtwork(null, null)
+        assertArrayEquals(art, reported.last().artworkData)
+        assertArrayEquals(art, player.mediaMetadata.artworkData)
     }
 }

@@ -1,11 +1,12 @@
 package app.promezzo.playback
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import java.lang.reflect.Proxy
 
 /**
- * テスト用の Player。playWhenReady、再生の状態、キュー、listener への知らせだけを、ExoPlayer と同じように動かす。
+ * テスト用の Player。playWhenReady、再生の状態、キュー、metadata、listener への知らせだけを、ExoPlayer と同じように動かす。
  * 使っていないメソッドは、0、false、null を返す。
  */
 class FakePlayer(var items: List<MediaItem>) {
@@ -20,6 +21,12 @@ class FakePlayer(var items: List<MediaItem>) {
 
     /** 音声フォーカスを取得しているか。ExoPlayer と同じく、STATE_IDLE 以外で再生したときに取得し、一時停止では手放さない */
     var hasAudioFocus = false
+
+    var metadata: MediaMetadata = MediaMetadata.EMPTY
+        set(value) {
+            field = value
+            notify { it.onMediaMetadataChanged(value) }
+        }
 
     private val listeners = ArrayList<Player.Listener>()
 
@@ -39,6 +46,7 @@ class FakePlayer(var items: List<MediaItem>) {
             }
             "pause" -> { setPlayWhenReady(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST); null }
             "prepare" -> { prepareCount++; state = Player.STATE_BUFFERING; null }
+            "getMediaMetadata" -> metadata
             "getMediaItemCount" -> items.size
             "getCurrentMediaItem" -> items.getOrNull(index)
             "getCurrentMediaItemIndex" -> index
