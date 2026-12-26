@@ -185,6 +185,7 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
+            Log.i(TAG, "コントローラーの接続：${controller.packageName}（信頼 ${controller.isTrusted}）")
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             if (controller.isTrusted || isAndroidAuto(session, controller)) {
                 result
@@ -263,7 +264,12 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val request = mediaItems.singleOrNull()
             // 検索語での再生には対応していない。どんな語が届くかを調べられるよう、記録だけする
-            request?.requestMetadata?.searchQuery?.let { Log.i(TAG, "検索での再生の操作：「$it」") }
+            request?.requestMetadata?.let { r ->
+                if (r.searchQuery == null && r.mediaUri == null) return@let
+                @Suppress("DEPRECATION") // 型がわからない値も、そのまま文字列にする
+                val extras = r.extras?.let { e -> e.keySet().associateWith { e.get(it) } }
+                Log.i(TAG, "検索での再生の操作：「${r.searchQuery}」 ${r.mediaUri} $extras（${controller.packageName}）")
+            }
             return when {
                 request != null && BrowseTree.isTrackId(request.mediaId) -> scope.future { select(request.mediaId) }
                 request != null && request.isPlayAnything() -> scope.future { previousQueue(mediaSession) }

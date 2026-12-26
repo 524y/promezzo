@@ -47,7 +47,10 @@ class LevelBadge(
     private val artwork = MutableStateFlow<ByteArray?>(null)
     private val connected = MutableStateFlow(false)
     private val connection = CarConnection(context).type
-    private val connectionObserver = Observer<Int> { connected.value = it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED }
+    private val connectionObserver = Observer<Int> {
+        Log.i(TAG, "車との接続：$it")
+        connected.value = it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
+    }
     private var job: Job? = null
 
     private val listener = object : Player.Listener {
@@ -66,7 +69,12 @@ class LevelBadge(
                 when {
                     !connected -> sessionPlayer.replaceArtwork(null, null)
                     // 曲が変わった直後は、ファイルを読むまでアートがない。同じ画像の曲で印が消えないよう、前の差し替えを残す
-                    original != null -> sessionPlayer.replaceArtwork(original, badged(original, level))
+                    original != null -> {
+                        val badged = badged(original, level)
+                        sessionPlayer.replaceArtwork(original, badged)
+                        Log.i(TAG, "強さ $level の印：元の画像 ${original.size} バイト、合成後 ${badged?.size} バイト")
+                    }
+                    else -> Log.i(TAG, "アルバムアートが埋め込まれていない、または読み込み中")
                 }
             }
         }

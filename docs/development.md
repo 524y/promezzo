@@ -49,7 +49,8 @@ Secret が未登録の場合は、ビルドごとに異なる一時的なデバ�
 | `FailedTrackSkipper` | 再生できなかった曲とエラーの種類 |
 | `LibraryBrowser` | Android Auto に渡した一覧の種類と件数 |
 | `ArtworkProvider` | アルバムアートの読み込みを拒否したアプリ |
-| `PlaybackService` | 音声などの検索で届いた検索語 |
+| `PlaybackService` | 音声などの検索で届いた検索語と付加情報、接続したコントローラー |
+| `LevelBadge` | 車との接続の状態（0 は未接続、2 は Android Auto）、アルバムアートへの強さの印の合成 |
 
 ### Android Auto での確認
 
