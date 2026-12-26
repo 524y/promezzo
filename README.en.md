@@ -19,6 +19,8 @@ promezzo can't adjust music played by other apps, such as Spotify or YouTube Mus
 
 ## Install
 
+> **Note:** The latest release, 1.1.0, is in Japanese only. English will be available in the next release, 1.2.0.
+
 1. Open the [download page](https://github.com/524y/promezzo/releases/latest) in your phone's browser.
 2. Under "Assets", download `promezzo-(version).apk`, open it and install it.
    If asked, allow installation from your browser or file manager.
