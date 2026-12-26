@@ -137,4 +137,27 @@ class LibrarySearchTest {
     fun playsNothingWhenNothingMatches() {
         for (q in listOf("", "マーラーの交響曲第5番", "ベートーヴェンの交響曲第8番", "を再生して")) assertEquals(q, null, played(q))
     }
+
+    /** 作曲家のタグがなく、アルバム名に 2 人の名前があるアルバム */
+    private val concertos = album(
+        "Sibelius & Bruch: Violin Concertos", "London Symphony Orchestra", null,
+        "Violin Concerto in D Minor, Op.47/ 1.Allegro moderato", "Violin Concerto in D Minor, Op.47/ 2.Adagio di molto",
+        "Violin Concerto No.1 in G Minor, Op.26/ 1.Vorspiel", "Violin Concerto No.1 in G Minor, Op.26/ 2.Adagio",
+    )
+
+    @Test
+    fun findsUnknownComposerByAlbumTitle() {
+        val search = (albums + concertos).let { LibrarySearch(it, LibraryCatalog.build(it)) }
+        fun start(query: String) = search.findPlayable(query)
+        for (q in listOf("シベリウス ヴァイオリン協奏曲", "シベリウス バイオリン協奏曲", "シベリウスのヴァイオリン協奏曲")) {
+            assertEquals(q, LibrarySearch.Playable.InAlbum(concertos, 0), start(q))
+        }
+        assertEquals(LibrarySearch.Playable.InAlbum(concertos, 2), start("ブルッフ ヴァイオリン協奏曲"))
+        assertEquals(LibrarySearch.Playable.InAlbum(concertos, 0), start("Sibelius & Bruch: Violin Concertos"))
+        assertEquals(null, start("メンデルスゾーン ヴァイオリン協奏曲"))
+        // 画面の検索では、どちらの作曲家の作品かわからないので、両方を出す
+        assertEquals(listOf(concertos), search.search("シベリウス").albums)
+        assertEquals(2, search.search("シベリウス").works.size)
+        assertEquals(4, search.search("シベリウス").songs.size)
+    }
 }

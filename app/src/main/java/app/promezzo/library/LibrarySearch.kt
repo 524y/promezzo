@@ -45,8 +45,8 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
     private val workEntries: List<Entry<Work>>
     private val songEntries: List<Entry<Song>>
 
-    /** 作品の演奏。アルバム名では一致させない（アルバム名を言われたときは、アルバムを選ぶため） */
-    private val performanceEntries: List<Entry<Performance>>
+    /** 検索語での再生に使う、作品の演奏。アルバム名では一致させない（アルバム名を言われたときは、アルバムを選ぶため） */
+    private val performanceEntries: List<Entry<Playable>>
 
     init {
         // 同じ作品の別の演奏の作品名でも見つかるようにする（「Symphony No. 5」の演奏を「運命」で）
@@ -54,18 +54,40 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         val workTerms = works.associateWith { w -> w.performances.map { it.segment.title }.distinct().flatMap { titleTerms(it) } }
         val termsByPerformance = workTerms.flatMap { (w, terms) -> w.performances.map { it.id to terms } }.toMap()
 
+        // 作曲家がわからない作品は、アルバム名にある作曲家（「Sibelius & Bruch」）の名前でも見つかるようにする
+        val hintsByAlbum = albums.associate { album ->
+            val unknown = catalog.segmentsByAlbum[album.key].orEmpty().any { it.segment.composer == null }
+            album.key to if (unknown) ComposerDirectory.findIn(album.title).map { Composer.of(it) } else emptyList()
+        }
+        fun composersOf(p: Performance): List<Composer> =
+            p.segment.composer?.let { listOf(it) } ?: hintsByAlbum[p.album.key].orEmpty()
+
         albumEntries = albums.map { album ->
-            val composers = catalog.segmentsByAlbum[album.key].orEmpty().mapNotNull { it.segment.composer }.distinct()
+            val composers = catalog.segmentsByAlbum[album.key].orEmpty().flatMap { composersOf(it) }.distinct()
             val terms = listOf(album.title, album.artist) + album.tracks.map { it.artist }.distinct() + composers.flatMap { composerTerms(it) }
             Entry(album, key(album.title), listOf(text(terms)))
         }
         workEntries = works.map { work ->
-            val common = workTerms.getValue(work) + composerTerms(work.composer)
-            Entry(work, key(work.title), work.performances.map { p -> text(common + p.performer + p.album.title) })
+            val terms = workTerms.getValue(work)
+            Entry(
+                work,
+                key(work.title),
+                work.performances.map { p -> text(terms + composersOf(p).flatMap { composerTerms(it) } + p.performer + p.album.title) },
+            )
         }
         performanceEntries = works.flatMap { work ->
-            val common = workTerms.getValue(work) + composerTerms(work.composer)
-            work.performances.map { p -> Entry(p, key(work.title), listOf(text(common + p.performer))) }
+            work.performances.map { p ->
+                val hints = hintsByAlbum[p.album.key].orEmpty()
+                val inferred = p.segment.composer == null && hints.isNotEmpty()
+                val composers = if (inferred) likelyComposers(p, catalog.segmentsByAlbum[p.album.key].orEmpty(), hints) else composersOf(p)
+                // 作曲家を推定した作品は、違っていても頼まれた作品がキューに入るよう、アルバムの中のその作品から再生する
+                val playable = if (inferred) {
+                    Playable.InAlbum(p.album, p.album.tracks.indexOf(p.tracks.first()))
+                } else {
+                    Playable.InPerformance(p)
+                }
+                Entry(playable, key(work.title), listOf(text(workTerms.getValue(work) + composers.flatMap { composerTerms(it) } + p.performer)))
+            }
         }
         songEntries = albums.flatMap { album ->
             val performances = catalog.segmentsByAlbum[album.key].orEmpty().flatMap { p -> p.tracks.map { it.id to p } }.toMap()
@@ -74,7 +96,7 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
                 // 重複した録音は作品の一覧に入っていないので、その演奏の作品名だけを使う
                 val work = p?.let { termsByPerformance[it.id] ?: titleTerms(it.segment.title) }.orEmpty()
                 val terms = listOf(track.title, track.artist, track.composer, track.albumArtist, album.title) +
-                    work + composerTerms(p?.segment?.composer)
+                    work + p?.let { composersOf(it) }.orEmpty().flatMap { composerTerms(it) }
                 Entry(Song(album, i), key(track.title), listOf(text(terms)))
             }
         }
@@ -98,7 +120,7 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         return listOf(query, spoken, split, SCRIPT_BOUNDARY.replace(split, " ")).distinct().firstNotNullOfOrNull { q ->
             val words = words(q)
             if (words.isEmpty()) return@firstNotNullOfOrNull null
-            find(performanceEntries, words).firstOrNull()?.let { Playable.InPerformance(it) }
+            find(performanceEntries, words).firstOrNull()
                 ?: find(albumEntries, words).firstOrNull()?.let { Playable.InAlbum(it, 0) }
                 ?: find(songEntries, words).firstOrNull()?.let { Playable.InAlbum(it.album, it.index) }
         }
@@ -135,6 +157,15 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         private fun composerTerms(composer: Composer?): List<String> {
             if (composer == null) return emptyList()
             return listOf(composer.displayName) + composer.entry?.aliases.orEmpty()
+        }
+
+        /**
+         * 作曲家がわからない作品 [performance] の作曲家の候補。アルバム名の作曲家 [hints] と、アルバムの中の作曲家のわからない作品の
+         * 数が同じなら、並び順が対応しているとみなして 1 人に絞る（「Sibelius & Bruch」の 1 つ目はシベリウス）。
+         */
+        private fun likelyComposers(performance: Performance, albumWorks: List<Performance>, hints: List<Composer>): List<Composer> {
+            val unknown = albumWorks.filter { it.segment.composer == null }
+            return if (unknown.size == hints.size) listOf(hints[unknown.indexOf(performance)]) else hints
         }
 
         private fun titleTerms(title: String): List<String> = listOf(title) + identityTerms(title)
