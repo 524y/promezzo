@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import app.promezzo.library.Album
 import app.promezzo.library.Catalog
 import app.promezzo.library.Library
+import app.promezzo.library.LibrarySearch
 import app.promezzo.library.LibraryStore
 import app.promezzo.library.Performance
 import app.promezzo.library.AudioFormatLabel
@@ -52,7 +53,10 @@ sealed interface LibraryState {
     data object NeedsPermission : LibraryState
     data object Loading : LibraryState
     /** @param catalog 作曲家 → 作品 → 演奏 の一覧。アルバムの一覧の作品の区切りにも使う */
-    data class Loaded(val albums: List<Album>, val catalog: Catalog) : LibraryState
+    data class Loaded(val albums: List<Album>, val catalog: Catalog) : LibraryState {
+        /** 初めて使うときに照合用の文字列を用意するので、メインスレッドの外で使う */
+        val search by lazy { LibrarySearch(albums, catalog) }
+    }
 }
 
 data class NowPlaying(

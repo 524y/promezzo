@@ -18,6 +18,9 @@ sealed interface Screen {
      */
     data class Album(val key: String, val trackId: Long? = null) : Screen
 
+    /** 検索 */
+    data object Search : Screen
+
     /** 再生キュー */
     data object Queue : Screen
 
@@ -56,6 +59,7 @@ data class ScreenStack(val entries: List<Entry> = emptyList(), val nextId: Long 
             is Screen.Work -> Triple(WORK, screen.key, "")
             is Screen.Performance -> Triple(PERFORMANCE, screen.workKey, screen.id)
             is Screen.Album -> Triple(ALBUM, screen.key, screen.trackId?.toString().orEmpty())
+            Screen.Search -> Triple(SEARCH, "", "")
             Screen.Queue -> Triple(QUEUE, "", "")
         }
         listOf("$id", type, key, sub)
@@ -66,6 +70,7 @@ data class ScreenStack(val entries: List<Entry> = emptyList(), val nextId: Long 
         private const val WORK = "work"
         private const val PERFORMANCE = "performance"
         private const val ALBUM = "album"
+        private const val SEARCH = "search"
         private const val QUEUE = "queue"
 
         /** [toStrings] の結果から戻す。 */
@@ -76,6 +81,7 @@ data class ScreenStack(val entries: List<Entry> = emptyList(), val nextId: Long 
                     WORK -> Screen.Work(key)
                     PERFORMANCE -> Screen.Performance(key, sub)
                     ALBUM -> Screen.Album(key, sub.toLongOrNull())
+                    SEARCH -> Screen.Search
                     QUEUE -> Screen.Queue
                     else -> return@mapNotNull null
                 }

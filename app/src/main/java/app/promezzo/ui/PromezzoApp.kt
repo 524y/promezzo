@@ -33,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -62,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +86,7 @@ import app.promezzo.library.AlbumRows
 import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
 import app.promezzo.library.Track
+import app.promezzo.library.Work
 import app.promezzo.library.showsHeadings
 
 /** 一覧の上部のタブ */
@@ -102,6 +105,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
     val showDetails by viewModel.showDetails.collectAsStateWithLifecycle()
     val analyzed by viewModel.analyzedIds.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var screens by rememberSaveable(stateSaver = ScreenStackSaver) { mutableStateOf(ScreenStack()) }
     // 開いて戻ったときにスクロール位置を戻せるよう、タブの一覧の状態をここで持つ。開いた画面の状態は screenStates が持つ
     val albumListState = rememberLazyListState()
@@ -122,6 +126,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
     }
     fun open(screen: Screen) = show(shown.push(screen))
     fun back() = show(shown.pop())
+    // 演奏が 1 つだけの作品は、演奏の一覧を飛ばして楽章の一覧を開く
+    fun open(work: Work) =
+        open(work.performances.singleOrNull()?.let { Screen.Performance(work.key, it.id) } ?: Screen.Work(work.key))
     BackHandler(enabled = current != null) { back() }
 
     val title = when (val screen = current?.screen) {
@@ -129,6 +136,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
         is Screen.Work -> loaded?.work(screen.key)?.title
         is Screen.Performance -> loaded?.work(screen.workKey)?.title
         is Screen.Album -> loaded?.album(screen.key)?.title
+        Screen.Search -> "検索"
         Screen.Queue -> "再生キュー（${queue.entries.size} 曲）"
         null -> null
     } ?: "promezzo"
@@ -157,7 +165,13 @@ fun PromezzoApp(viewModel: MainViewModel) {
         topBar = {
             Column {
                 TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        if (current?.screen == Screen.Search) {
+                            SearchField(searchQuery, onChange = { searchQuery = it })
+                        } else {
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     navigationIcon = {
                         if (current != null) {
                             IconButton(onClick = { back() }) {
@@ -171,6 +185,11 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 Text("すべてクリア")
                             }
                         } else if (loaded != null) {
+                            if (current?.screen != Screen.Search) {
+                                IconButton(onClick = { searchQuery = ""; open(Screen.Search) }) {
+                                    Icon(AppIcons.Search, contentDescription = "検索")
+                                }
+                            }
                             IconButton(onClick = { open(Screen.Queue) }) {
                                 Icon(AppIcons.Queue, contentDescription = "再生キュー")
                             }
@@ -231,10 +250,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 WorkList(
                                     composer.works,
                                     analyzed,
-                                    // 演奏が 1 つだけなら、演奏の一覧を飛ばして楽章の一覧を開く
-                                    onOpen = { w ->
-                                        open(w.performances.singleOrNull()?.let { Screen.Performance(w.key, it.id) } ?: Screen.Work(w.key))
-                                    },
+                                    onOpen = { open(it) },
                                     onPlay = { viewModel.play(it, 0) },
                                     onAdd = { added(viewModel.addToQueue(it)) },
                                 )
@@ -272,6 +288,20 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                     onAddWork = { added(viewModel.addToQueue(it)) },
                                 )
                             }
+                            Screen.Search -> SearchScreen(
+                                searchQuery,
+                                search = remember(state) { { state.search.search(it) } },
+                                analyzed,
+                                nowPlaying.trackId,
+                                onOpenAlbum = { open(Screen.Album(it.key)) },
+                                onOpenWork = { open(it) },
+                                onOpenSong = { open(Screen.Album(it.album.key, it.track.id)) },
+                                onPlayAlbum = { viewModel.play(it, 0) },
+                                onAddAlbum = { added(viewModel.addToQueue(it)) },
+                                onPlayWork = { viewModel.play(it, 0) },
+                                onAddWork = { added(viewModel.addToQueue(it)) },
+                                onAddSong = { added(viewModel.addToQueue(it.album, it.index)) },
+                            )
                             Screen.Queue ->
                                 QueueScreen(queue, onPlay = viewModel::playQueueItem, onRemove = viewModel::removeQueueItem)
                         }
@@ -304,7 +334,7 @@ private fun LibraryState.Loaded.has(screen: Screen): Boolean = when (screen) {
     is Screen.Work -> work(screen.key) != null
     is Screen.Performance -> performance(screen) != null
     is Screen.Album -> album(screen.key) != null
-    Screen.Queue -> true
+    Screen.Search, Screen.Queue -> true
 }
 
 @Composable
@@ -341,37 +371,39 @@ private fun AlbumList(
     }
     LazyColumn(state = listState) {
         items(albums, key = { it.key }) { album ->
-            val first = album.tracks.first()
-            ListItem(
-                onClick = { onOpen(album) },
-                leadingContent = { AlbumArt(first.albumId, first.uri, 56.dp) },
-                supportingContent = {
-                    // ListItem の各欄は要素を重ねて配置するので、複数行は Column で並べる
-                    Column {
-                        Text(
-                            listOfNotNull(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs))
-                                .joinToString(" ・ "),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            listOfNotNull(
-                                AudioFormatLabel.summary(album.tracks),
-                                analysisLabel(album.tracks, analyzed),
-                            ).joinToString(" ・ "),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                trailingContent = { QueueMenu(onPlay = { onPlay(album) }, onAdd = { onAdd(album) }) },
-            ) {
-                Text(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            HorizontalDivider()
+            AlbumItem(album, analyzed, onOpen = { onOpen(album) }, onPlay = { onPlay(album) }, onAdd = { onAdd(album) })
         }
     }
+}
+
+/** アルバムの行。 */
+@Composable
+fun AlbumItem(album: Album, analyzed: Set<String>, onOpen: () -> Unit, onPlay: () -> Unit, onAdd: () -> Unit) {
+    val first = album.tracks.first()
+    ListItem(
+        onClick = onOpen,
+        leadingContent = { AlbumArt(first.albumId, first.uri, 56.dp) },
+        supportingContent = {
+            // ListItem の各欄は要素を重ねて配置するので、複数行は Column で並べる
+            Column {
+                Text(
+                    listOfNotNull(album.artist, "${album.tracks.size} 曲", formatDuration(album.durationMs)).joinToString(" ・ "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOfNotNull(AudioFormatLabel.summary(album.tracks), analysisLabel(album.tracks, analyzed)).joinToString(" ・ "),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        trailingContent = { QueueMenu(onPlay = onPlay, onAdd = onAdd) },
+    ) {
+        Text(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    HorizontalDivider()
 }
 
 /**
@@ -399,6 +431,12 @@ private fun AlbumDetail(
     val movementNames = remember(works) { works.flatMap { p -> p.tracks.map { it.id }.zip(p.segment.movements) }.toMap() }
     // 別の画面から戻ったときは、この位置ではなく、前に表示していた位置に戻る
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = AlbumRows.scrollIndex(rows, scrollToTrackId))
+    // 検索で選んだ曲は、この画面で再生を始めるまで背景の色で示す。再生中の曲には別の印があるので付けない
+    var highlightedId by rememberSaveable { mutableStateOf(scrollToTrackId.takeIf { it != currentTrackId }) }
+    fun playFrom(index: Int) {
+        highlightedId = null
+        onPlay(index)
+    }
     LazyColumn(state = listState) {
         items(
             rows,
@@ -411,15 +449,16 @@ private fun AlbumDetail(
             },
         ) { row ->
             when (row) {
-                AlbumRow.Header -> AlbumHeader(album, analyzed, onPlay = { onPlay(0) }, onAdd = onAdd)
-                is AlbumRow.Heading -> WorkHeading(row.work, onPlay = { onPlayWork(row.work) }, onAdd = { onAddWork(row.work) })
+                AlbumRow.Header -> AlbumHeader(album, analyzed, onPlay = { playFrom(0) }, onAdd = onAdd)
+                is AlbumRow.Heading -> WorkHeading(row.work, onPlay = { highlightedId = null; onPlayWork(row.work) }, onAdd = { onAddWork(row.work) })
                 is AlbumRow.Song -> SongRow(
                     row.track,
                     movementName = if (headings) movementNames[row.track.id] else null,
                     multiDisc = multiDisc,
                     analyzed = analyzed,
                     current = row.track.id == currentTrackId,
-                    onPlay = { onPlay(row.index) },
+                    highlighted = row.track.id == highlightedId,
+                    onPlay = { playFrom(row.index) },
                     onAdd = { onAddTrack(row.index) },
                 )
             }
@@ -485,6 +524,7 @@ private fun SongRow(
     multiDisc: Boolean,
     analyzed: Set<String>,
     current: Boolean,
+    highlighted: Boolean,
     onPlay: () -> Unit,
     onAdd: () -> Unit,
 ) {
@@ -509,6 +549,15 @@ private fun SongRow(
             }
         },
         trailingContent = { TrackTrailing(track, analyzed, current, onAdd = onAdd) },
+        colors = if (highlighted) {
+            // 文字の色を変えずに読めるよう、背景に主要色を薄く重ねる
+            ListItemDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    .compositeOver(MaterialTheme.colorScheme.surface),
+            )
+        } else {
+            ListItemDefaults.colors()
+        },
     ) {
         Text(movementName ?: track.title, color = trackTitleColor(current))
     }

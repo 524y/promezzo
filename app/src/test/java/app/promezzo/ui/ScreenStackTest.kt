@@ -48,6 +48,7 @@ class ScreenStackTest {
             .push(Screen.Performance("bach|12|Music/A/#0", "12|Music/A/#0"))
             .push(Screen.Album("12|Music/A/"))
             .push(Screen.Album("13|Music/B/", 42))
+            .push(Screen.Search)
             .push(Screen.Queue)
         assertEquals(stack, ScreenStack.fromStrings(stack.toStrings()))
         assertEquals(ScreenStack(), ScreenStack.fromStrings(ScreenStack().toStrings()))

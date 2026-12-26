@@ -55,34 +55,47 @@ fun WorkList(
 ) {
     LazyColumn {
         items(works, key = { it.key }) { work ->
-            val first = work.performances.first()
-            ListItem(
-                onClick = { onOpen(work) },
-                leadingContent = { AlbumArt(first.tracks.first().albumId, first.tracks.first().uri, 48.dp) },
-                supportingContent = {
-                    Column {
-                        Text(
-                            if (work.performances.size > 1) {
-                                "${work.performances.size} 演奏"
-                            } else {
-                                listOfNotNull(first.performer, "${first.tracks.size} 曲", formatDuration(first.durationMs)).joinToString(" ・ ")
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        StatusLine(analysisLabel(work.performances.flatMap { it.tracks }, analyzed))
-                    }
-                },
-                // 演奏が複数ある作品は、演奏の一覧で選ぶ
-                trailingContent = work.performances.singleOrNull()?.let { p ->
-                    { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) }
-                },
-            ) {
-                Text(work.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            HorizontalDivider()
+            WorkItem(work, work.title, analyzed, onOpen = { onOpen(work) }, onPlay = onPlay, onAdd = onAdd)
         }
     }
+}
+
+/** 作品の行。 */
+@Composable
+fun WorkItem(
+    work: Work,
+    title: String,
+    analyzed: Set<String>,
+    onOpen: () -> Unit,
+    onPlay: (Performance) -> Unit,
+    onAdd: (Performance) -> Unit,
+) {
+    val first = work.performances.first()
+    ListItem(
+        onClick = onOpen,
+        leadingContent = { AlbumArt(first.tracks.first().albumId, first.tracks.first().uri, 48.dp) },
+        supportingContent = {
+            Column {
+                Text(
+                    if (work.performances.size > 1) {
+                        "${work.performances.size} 演奏"
+                    } else {
+                        listOfNotNull(first.performer, "${first.tracks.size} 曲", formatDuration(first.durationMs)).joinToString(" ・ ")
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                StatusLine(analysisLabel(work.performances.flatMap { it.tracks }, analyzed))
+            }
+        },
+        // 演奏が複数ある作品は、演奏の一覧で選ぶ
+        trailingContent = work.performances.singleOrNull()?.let { p ->
+            { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) }
+        },
+    ) {
+        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    HorizontalDivider()
 }
 
 @Composable
