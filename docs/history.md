@@ -375,8 +375,30 @@ promezzo-67 の実機確認（Desktop Head Unit）：
 promezzo-68 の実機確認（Desktop Head Unit）で、どちらも想定どおりだった。画像のある曲との間を移動した直後の約 0.3〜0.6 秒だけ、
 新しい曲名と前の画像が一緒に出ることがあった。
 
-## Gemini からの再生のため、検索語での再生に対応するアプリとして登録する（2026-12-26 に実装、実機では未確認）
+## Gemini からの再生のため、検索語での再生に対応するアプリとして登録する（2026-12-26 に実装、promezzo-70 で実機で確認）
 
 Gemini に頼んでも、依頼が promezzo に届かないことが多い（上の promezzo-66 の確認）。Google の資料では、一部のシステムで
 `MEDIA_PLAY_FROM_SEARCH` の intent-filter が必要とされているので、`MainActivity` に追加した。画面にこの依頼が届いたときも、
 MediaSession に届いたときと同じ方法で探して再生する。Gemini がこの登録を送り先の判断に使うかはわからない。
+
+promezzo-70 の実機確認：
+
+- 画面への依頼（adb で送信）は、アプリを終了した状態、表示中、見つからない作品、検索語なし、画面の回転と一覧からの開き直しのすべてで
+  想定どおりだった。
+- Desktop Head Unit の Gemini では、7 回中 7 回 promezzo に届いた（promezzo-66 は 6 回中 1 回）。すべて MediaSession に届き、画面には届かなかった。
+  登録の効果かどうかは、登録のない版に戻して比べていないので確定していない。
+- スマホの Gemini アプリに文字で入力したときは、前と同じく、promezzo を操作できないという応答だった。
+- 「シベリウス ヴァイオリン協奏曲」が見つからなかった。作曲家のタグがなく、アルバム名に 2 人の名前がある（「Sibelius & Bruch」）ので、
+  作曲家不明になっていた。→ アルバム名にある作曲家の名前でも見つかるようにした（[design.md](design.md) の「Android Auto」）。実機では未確認。
+
+## Android Auto のプロセスの終了に巻き込まれて、アプリが終了する（2026-12-26 に報告、対策は実機では未確認）
+
+症状：promezzo-68 で、一時停止中にバックグラウンドの promezzo が終了した。システムのログでは、Android Auto の `:provider` のプロセスが
+メモリの整理で終了され、その `ProjectionStateProvider` に依存していた promezzo も終了させられていた（DEPENDENCY DIED）。
+
+原因：車との接続を調べる androidx.car.app 1.8.0 の `CarConnection` が、問い合わせの結果（Cursor）を閉じていない（`javap` で確認）。
+閉じるまでは相手のプロセスに依存した状態が続く。システムは再生中かどうかを考慮しないので、再生中にも起こりうる（推定）。
+
+対策：`CarConnection` を自前の実装に置き換えた。依存しない方法（`acquireUnstableContentProviderClient`）で問い合わせ、結果をすぐに閉じる。
+Robolectric 上の本物の再生サービスで、接続、切断、問い合わせの失敗、サービスの終了の動作と、結果がすべて閉じられることを確認した
+（テストはリポジトリに入れていない）。
