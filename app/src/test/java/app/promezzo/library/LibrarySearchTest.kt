@@ -170,4 +170,28 @@ class LibrarySearchTest {
             for (query in listOf("リスト", "liszt")) assertEquals("$locale $query", 1, search.search(query).works.size)
         }
     }
+
+    @Test
+    fun findsPlayableFromEnglishSpokenQuery() {
+        for (q in listOf(
+            "Symphony No. 9 by Beethoven", "Play Beethoven's Ninth Symphony on promezzo", "Beethoven’s 9th symphony",
+            "play symphony number 9 by Ludwig van Beethoven, please", "Symphony Number Nine by Beethoven", "Beethoven Symphony 9",
+            "the Symphony No. 9 in D minor by Beethoven conducted by Karajan", "play the Beethoven symphony opus 125",
+        )) {
+            assertEquals(q, "作品:Complete Symphonies", played(q))
+        }
+        // 日本語のタグの作品も、英語の調を付けた言い方で見つかる
+        assertEquals("作品:Piano Works", played("play Mozart's Piano Sonata No. 11 in A major"))
+        assertEquals("作品:Beethoven", played("Beethoven's Fifth Symphony by Carlos Kleiber"))
+        assertEquals("Complete Symphonies/0", played("play the album Complete Symphonies"))
+    }
+
+    @Test
+    fun englishQueryDoesNotMatchAnotherWork() {
+        for (q in listOf(
+            "Beethoven's Eighth Symphony", "Symphony No. 5 by Mahler", "Beethoven's 67th symphony", "play music", "play", "play some music on promezzo",
+        )) {
+            assertEquals(q, null, played(q))
+        }
+    }
 }

@@ -113,11 +113,13 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
      *
      * 音声の検索語は語の間に空白がないことがあるので（「ベートーヴェンの交響曲第5番」）、そのままで見つからなければ、
      * 「の」と文字の種類の境目で区切って探す。
+     * それでも見つからなければ、英語の言い方として読み替えて探す（[EnglishQuery]）。
      */
     fun findPlayable(query: String): Playable? {
         val spoken = SPOKEN_END.replace(SPOKEN_START.replace(query, ""), "")
         val split = spoken.replace('の', ' ')
-        return listOf(query, spoken, split, SCRIPT_BOUNDARY.replace(split, " ")).distinct().firstNotNullOfOrNull { q ->
+        val japanese = listOf(query, spoken, split, SCRIPT_BOUNDARY.replace(split, " "))
+        return (japanese + EnglishQuery.candidates(query)).distinct().firstNotNullOfOrNull { q ->
             val words = words(q)
             if (words.isEmpty()) return@firstNotNullOfOrNull null
             find(performanceEntries, words).firstOrNull()
@@ -148,7 +150,7 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
             return false
         }
 
-        /** 検索語を、照合用の語に分ける。「K331」は「k」と「331」に分け、「K. 331」にも一致させる。 */
+        /** 検索語を、照合用の語に分ける。「K331」は「k」と「331」に分け、「K. 331」にも一致させる。英語の序数（「5th」）は分けない。 */
         private fun words(query: String): List<String> =
             key(query, joinJapanese = false).split(' ').flatMap { LETTER_AND_DIGIT.split(it) }.filter { it.isNotEmpty() }.distinct()
 
@@ -212,6 +214,6 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
 
         /** カタカナと、漢字・英数字の境目（「ベートーヴェン交響曲」） */
         private val SCRIPT_BOUNDARY = Regex("(?<=[\\u30A1-\\u30FF])(?=[\\u4E00-\\u9FFFA-Za-z0-9])|(?<=[\\u4E00-\\u9FFFA-Za-z0-9])(?=[\\u30A1-\\u30FA])")
-        private val LETTER_AND_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])")
+        private val LETTER_AND_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])(?!(?:st|nd|rd|th)$)")
     }
 }
