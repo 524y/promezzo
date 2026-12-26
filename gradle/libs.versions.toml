@@ -9,7 +9,6 @@ media3 = "1.11.1"
 coroutines = "1.11.0"
 junit = "4.13.2"
 work = "2.12.0"
-carApp = "1.8.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -26,7 +25,6 @@ media3-session = { module = "androidx.media3:media3-session", version.ref = "med
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-guava = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-guava", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
-androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 
 [plugins]

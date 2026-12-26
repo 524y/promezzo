@@ -11,10 +11,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.car.app.connection.CarConnection
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
-import androidx.lifecycle.Observer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -65,12 +63,6 @@ class LevelBadge(
 
     /** null は、曲がないか、曲のファイルを読む前で、画像が埋め込まれているかがまだわからない */
     private val source = MutableStateFlow<Source?>(null)
-    private val connected = MutableStateFlow(false)
-    private val connection = CarConnection(context).type
-    private val connectionObserver = Observer<Int> {
-        Log.i(TAG, "車との接続：$it")
-        connected.value = it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
-    }
     private var job: Job? = null
 
     private val listener = object : Player.Listener {
@@ -88,12 +80,11 @@ class LevelBadge(
     }
 
     fun start() {
-        connection.observeForever(connectionObserver)
         player.addListener(listener)
         updateSource()
         val level = DspController.settings.map { it.level }.distinctUntilChanged()
         job = scope.launch {
-            combine(connected, level, source, ::Triple).collectLatest { (connected, level, source) ->
+            combine(CarConnection.connected(context), level, source, ::Triple).collectLatest { (connected, level, source) ->
                 when {
                     !connected -> sessionPlayer.replaceArtwork(null)
                     // 曲が変わった直後は、ファイルを読むまでわからない。同じ画像の曲で印が消えないよう、前の差し替えを残す
@@ -119,7 +110,6 @@ class LevelBadge(
     fun stop() {
         job?.cancel()
         player.removeListener(listener)
-        connection.removeObserver(connectionObserver)
     }
 
     private fun updateSource() {
