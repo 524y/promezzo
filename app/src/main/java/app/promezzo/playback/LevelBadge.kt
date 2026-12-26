@@ -3,17 +3,25 @@ package app.promezzo.playback
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.car.app.connection.CarConnection
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
 import androidx.lifecycle.Observer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import app.promezzo.R
+import app.promezzo.dsp.Preset
+import app.promezzo.dsp.ProcessingLevel
 import app.promezzo.library.AlbumArtLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +39,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 /**
- * 車に接続している間、再生中の曲のアルバムアートに、処理の強さ（OFF・弱・強）の印を合成する。
+ * 車に接続している間、再生中の曲のアルバムアートに、処理の強さ（OFF・Low・High）の印を合成する。
  *
  * 車の画面の地図の横に出る小さい再生パネルには、アプリがボタンやアイコンを追加できないため。アルバムアートは MediaSession で
  * すべてのコントローラーに共通なので、車に接続している間は、スマホの通知とロック画面のアートにも印が付く。
@@ -159,26 +167,70 @@ class LevelBadge(
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(source, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), paint)
-        // 正方形でない画像は中央を正方形に切り抜いて表示されることがあるので、その範囲の左上に置く
-        val side = minOf(width, height)
-        val size = side * BADGE_SIZE
-        val left = (width - side) / 2f + side * BADGE_MARGIN
-        val top = (height - side) / 2f + side * BADGE_MARGIN
-        paint.color = BADGE_COLOR
-        val radius = size * ICON_RADIUS / ICON_FRAME
-        canvas.drawRoundRect(left, top, left + size, top + size, radius, radius, paint)
-        // アイコンの枠が印の端に重なるように、枠の外側の余白の分だけ広げて描く
-        val outset = size * ICON_PADDING / ICON_FRAME
-        context.getDrawable(LevelButton.iconOf(level))?.run {
-            setBounds(
-                (left - outset).roundToInt(),
-                (top - outset).roundToInt(),
-                (left + size + outset).roundToInt(),
-                (top + size + outset).roundToInt(),
-            )
-            draw(canvas)
-        }
+        // 正方形でない画像は中央を正方形に切り抜いて表示されることがあるので、その範囲の右下に置く
+        val side = minOf(width, height).toFloat()
+        canvas.translate((width - side) / 2f, (height - side) / 2f)
+        canvas.scale(side, side)
+        drawBadge(canvas, level)
         return result
+    }
+
+    /** 印を描く。座標は、画像の中央の正方形の一辺を 1 とした割合（左上が原点）。 */
+    private fun drawBadge(canvas: Canvas, level: Int) {
+        val bottom = ICON_CENTER + CIRCLE_RADIUS
+        val top = bottom - BAR_HEIGHT
+        val left = if (ProcessingLevel.presetOf(level) == Preset.HIGH) BAR_LEFT_HIGH else BAR_LEFT
+        val shape = Path().apply {
+            addCircle(ICON_CENTER, ICON_CENTER, CIRCLE_RADIUS, Path.Direction.CW)
+            // 右端は丸の中心まで伸ばして、丸の下辺につなげる
+            val corners = floatArrayOf(BAR_CORNER, BAR_CORNER, 0f, 0f, 0f, 0f, BAR_CORNER, BAR_CORNER)
+            val bar = Path().apply { addRoundRect(left, top, ICON_CENTER, bottom, corners, Path.Direction.CW) }
+            op(bar, Path.Op.UNION)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        // 線の内側の半分は、後から塗る色で隠れる
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = OUTLINE * 2
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.WHITE
+        canvas.drawPath(shape, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = BADGE_COLOR
+        canvas.drawPath(shape, paint)
+
+        drawMark(canvas)
+        drawLabel(canvas, ProcessingLevel.label(level), left, (top + bottom) / 2)
+    }
+
+    /** 帯の左端 [left] から丸までの間の中央に、[label] を描く。大文字の高さの中央を [centerY] に合わせる。 */
+    private fun drawLabel(canvas: Canvas, label: String, left: Float, centerY: Float) {
+        // 1 未満の大きさの字は正しく描けないので、画素の単位に近い大きさで描いて縮める
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+            textSize = TEXT_SIZE * SIZE_PX
+        }
+        val right = ICON_CENTER - CIRCLE_RADIUS
+        // 端末の書体によっては幅が広いので、帯に収まる大きさにする
+        val maxWidth = (right - left - TEXT_MARGIN * 2) * SIZE_PX
+        paint.textSize *= (maxWidth / paint.measureText(label)).coerceAtMost(1f)
+        val capital = Rect().also { paint.getTextBounds("H", 0, 1, it) }
+        canvas.withSave {
+            scale(1f / SIZE_PX, 1f / SIZE_PX)
+            drawText(label, (left + right) / 2 * SIZE_PX, centerY * SIZE_PX - capital.exactCenterY(), paint)
+        }
+    }
+
+    /** 丸の中に promezzo のマークを描く。 */
+    private fun drawMark(canvas: Canvas) {
+        val drawable = context.getDrawable(R.drawable.ic_attribution) ?: return
+        canvas.withSave {
+            translate(ICON_CENTER - MARK_SIZE / 2, ICON_CENTER - MARK_SIZE / 2)
+            scale(MARK_SIZE / SIZE_PX, MARK_SIZE / SIZE_PX)
+            drawable.setBounds(0, 0, SIZE_PX, SIZE_PX)
+            drawable.draw(this)
+        }
     }
 
     private companion object {
@@ -187,16 +239,23 @@ class LevelBadge(
         /** 合成した画像の長辺の最大の長さ */
         const val SIZE_PX = 800
 
-        /** 印の大きさと端からの間隔（画像の短辺に対する割合）。小さい再生パネルでも読める大きさにする */
-        const val BADGE_SIZE = 0.36f
-        const val BADGE_MARGIN = 0.05f
+        /**
+         * 印の形と位置（画像の短辺に対する割合）。丸の中心は、Android Auto が地図の横の再生パネルでアートに重ねる promezzo の
+         * アイコン（Desktop Head Unit での実測で半径 0.086）の中心に合わせ、丸でアイコンを囲む。
+         */
+        const val ICON_CENTER = 0.870f
+        const val CIRCLE_RADIUS = 0.109f
+        const val BAR_HEIGHT = 0.124f
+        const val BAR_LEFT = 0.536f
+        const val BAR_LEFT_HIGH = 0.512f
+        const val BAR_CORNER = 0.036f
+        const val OUTLINE = 0.009f
+        const val TEXT_SIZE = 0.10f
+        const val TEXT_MARGIN = 0.012f
 
-        /** ic_level_* の枠の大きさ、枠の外側の余白、枠の角の半径（viewport の 24 に対する値） */
-        const val ICON_FRAME = 20f
-        const val ICON_PADDING = 2f
-        const val ICON_RADIUS = 3f
+        /** アイコンが重ならない画面（全画面の再生画面など）で、丸の中に出るマーク。重なったときに見えない大きさにする */
+        const val MARK_SIZE = 0.11f
 
-        /** 印の背景（明るい画像の上でも、白い字が読めるように暗くする） */
-        const val BADGE_COLOR = 0xD9000000.toInt()
+        const val BADGE_COLOR = 0xFF141414.toInt()
     }
 }
