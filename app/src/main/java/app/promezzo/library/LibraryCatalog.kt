@@ -65,7 +65,7 @@ object LibraryCatalog {
     /** 重複した録音とみなす、曲の長さの差の上限 */
     private const val DUPLICATE_TOLERANCE_MS = 2000L
 
-    /** @param locale 画面の言語。作曲家の表示名と、一覧の並び順に使う */
+    /** @param locale 画面の言語。作曲家の表示名、作品名の選び方、一覧の並び順に使う */
     fun build(albums: List<Album>, locale: Locale): Catalog {
         val collator = Collator.getInstance(locale)
         val performances = albums.flatMap { album ->
@@ -76,7 +76,7 @@ object LibraryCatalog {
 
         val composers = resolved.groupBy { it.segment.composer?.key }.map { (_, list) ->
             val composer = list.first().segment.composer
-            ComposerWorks(composer, mergeWorks(list, collator))
+            ComposerWorks(composer, mergeWorks(list, collator, locale))
         }.sortedWith(
             compareBy<ComposerWorks> { it.composer == null }.thenBy(collator) { it.composer?.displayName.orEmpty() },
         )
@@ -100,7 +100,7 @@ object LibraryCatalog {
     }
 
     /** 同じ作曲家の演奏を作品にまとめる。 */
-    private fun mergeWorks(list: List<Performance>, collator: Collator): List<Work> {
+    private fun mergeWorks(list: List<Performance>, collator: Collator, locale: Locale): List<Work> {
         val groups = mutableListOf<MutableList<Performance>>()
         for (p in list) {
             val g = groups.firstOrNull { g -> g.any { sameWork(it.segment, p.segment) } }
@@ -111,7 +111,7 @@ object LibraryCatalog {
             Work(
                 // アルバムの並び順は言語で変わるので、最初の演奏ではなく、並び順によらない演奏の ID を使う
                 key = "${first.segment.composer?.key ?: ComposerWorks.UNKNOWN_KEY}|${g.minOf { it.id }}",
-                title = first.segment.title,
+                title = TitleLanguage.choose(g.map { it.segment.title }, locale),
                 composer = first.segment.composer,
                 performances = removeDuplicates(g).sortedWith(compareBy(collator) { it.performer.orEmpty() }),
             )

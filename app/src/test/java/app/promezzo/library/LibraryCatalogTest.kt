@@ -106,4 +106,22 @@ class LibraryCatalogTest {
         fun key(list: List<Album>) = LibraryCatalog.build(list, Locale.ENGLISH).composers.single().works.single().key
         assertEquals(key(albums), key(albums.reversed()))
     }
+
+    @Test
+    fun workTitleFollowsLanguage() {
+        val french = "Symphonie no 9 en ré mineur op. 125"
+        val german = "Symphonie Nr. 9 d-Moll op. 125"
+        val english = "Symphony No. 9 in D minor, Op. 125"
+        val japanese = "交響曲第9番 ニ短調 作品125"
+        fun title(locale: Locale, vararg titles: String): String {
+            val albums = titles.mapIndexed { i, t -> album("$i", listOf(t), composer = "Beethoven") }
+            return LibraryCatalog.build(albums, locale).composers.single().works.single().title
+        }
+        assertEquals(english, title(Locale.ENGLISH, french, japanese, german, english))
+        assertEquals(japanese, title(Locale.JAPANESE, french, japanese, german, english))
+        // 合う言語の作品名がなければ、最初のもの。英語の画面では、日本語より欧文の作品名を優先する
+        assertEquals(french, title(Locale.ENGLISH, japanese, french, german))
+        assertEquals(french, title(Locale.JAPANESE, french, german, english))
+        assertEquals(japanese, title(Locale.ENGLISH, japanese))
+    }
 }
