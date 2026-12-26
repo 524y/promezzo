@@ -103,4 +103,37 @@ class LibrarySearchTest {
         assertTrue(search.search(" 　").isEmpty)
         assertTrue(search.search("・").isEmpty)
     }
+
+    /** 選んだものを「アルバム名/始める曲の番号」で表す。作品の演奏なら先頭に「作品:」を付ける。 */
+    private fun played(query: String): String? = when (val p = search.findPlayable(query)) {
+        is LibrarySearch.Playable.InPerformance -> "作品:${p.performance.album.title}"
+        is LibrarySearch.Playable.InAlbum -> "${p.album.title}/${p.index}"
+        null -> null
+    }
+
+    @Test
+    fun findsPlayableFromSpokenQuery() {
+        for (q in listOf(
+            "ベートーヴェン 交響曲第9番", "ベートーヴェンの交響曲第9番", "ベートーヴェン交響曲第9番", "Karajanの第九",
+            "promezzo でベートーヴェンの交響曲第9番を再生して", "ベートーヴェンの第九をかけて", "Beethoven Symphony No. 9",
+        )) {
+            assertEquals(q, "作品:Complete Symphonies", played(q))
+        }
+        // 作品名に「運命」がなく、アルバム名にだけあるので、アルバムを選ぶ
+        assertEquals("運命・田園/0", played("小澤征爾の運命"))
+        assertEquals("作品:Beethoven", played("Carlos Kleiber 交響曲第5番"))
+        assertEquals("作品:Piano Works", played("モーツァルトのピアノソナタ第11番"))
+    }
+
+    @Test
+    fun findsAlbumOrSongWhenNoWorkMatches() {
+        assertEquals("Complete Symphonies/0", played("Complete Symphonies"))
+        assertEquals("ヴァイオリン名曲集/0", played("ヴァイオリン名曲集"))
+        assertEquals("運命・田園/1", played("ベートーヴェンの交響曲第5番の第2楽章"))
+    }
+
+    @Test
+    fun playsNothingWhenNothingMatches() {
+        for (q in listOf("", "マーラーの交響曲第5番", "ベートーヴェンの交響曲第8番", "を再生して")) assertEquals(q, null, played(q))
+    }
 }

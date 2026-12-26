@@ -14,14 +14,20 @@ import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import app.promezzo.R
 import app.promezzo.library.Library
+import app.promezzo.library.LibrarySearch
 import app.promezzo.library.LibraryStore
 import app.promezzo.playback.toMediaItems
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** [BrowseTree] の一覧を、再生サービスから Android Auto に渡す MediaItem にする。 */
 class LibraryBrowser(private val context: Context) {
 
     private var library: Library? = null
     private var tree: BrowseTree? = null
+
+    /** 検索語での再生に使う検索と、そのもとのライブラリ */
+    private var search: Pair<Library, LibrarySearch>? = null
 
     /** 開いたことのある一覧と、そのときのライブラリ（権限がなくて読めなかったときは null） */
     private val opened = mutableMapOf<String, Library?>()
@@ -48,11 +54,34 @@ class LibraryBrowser(private val context: Context) {
     suspend fun queueFrom(id: String): MediaItemsWithStartPosition? {
         val tree = tree() ?: return null
         val selection = tree.select(id) ?: return null
-        val items = when (selection) {
-            is BrowseSelection.InAlbum -> selection.album.toMediaItems(tree.catalog)
-            is BrowseSelection.InPerformance -> selection.performance.toMediaItems()
+        return selection.toQueue(tree)
+    }
+
+    /** 検索語 [queries] を順に試して、最初に見つかったものの再生キュー。見つからなければ null。 */
+    @OptIn(UnstableApi::class)
+    suspend fun queueFromSearch(queries: List<String>): MediaItemsWithStartPosition? {
+        val tree = tree() ?: return null
+        val current = library ?: return null
+        val playable = withContext(Dispatchers.Default) {
+            val search = search?.takeIf { it.first === current }?.second
+                ?: LibrarySearch(current.albums, current.catalog).also { search = current to it }
+            queries.firstNotNullOfOrNull(search::findPlayable)
         }
-        return MediaItemsWithStartPosition(items, selection.index, 0L)
+        val selection = when (playable) {
+            is LibrarySearch.Playable.InPerformance -> BrowseSelection.InPerformance(playable.performance, 0)
+            is LibrarySearch.Playable.InAlbum -> BrowseSelection.InAlbum(playable.album, playable.index)
+            null -> return null
+        }
+        return selection.toQueue(tree)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun BrowseSelection.toQueue(tree: BrowseTree): MediaItemsWithStartPosition {
+        val items = when (this) {
+            is BrowseSelection.InAlbum -> album.toMediaItems(tree.catalog)
+            is BrowseSelection.InPerformance -> performance.toMediaItems()
+        }
+        return MediaItemsWithStartPosition(items, index, 0L)
     }
 
     /** ライブラリが [current] に変わったときに、読み直しが必要な一覧の ID。 */

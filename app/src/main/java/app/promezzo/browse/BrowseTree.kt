@@ -231,7 +231,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         private const val RANGE = "range"
         private val RANGE_KEY = Regex("(\\d+)-(\\d+)")
 
-        /** 一覧 1 つの項目の上限。Android Auto は、これを超えた項目を知らせずに表示しない（車で確認した）。 */
+        /** 一覧 1 つの項目の上限。Android Auto は、これを超えた項目を知らせずに表示しないことがある（車で確認した）。 */
         const val MAX_ITEMS = 20
 
         /** 範囲の項目に出す、名前の初めの部分の最大の文字数 */

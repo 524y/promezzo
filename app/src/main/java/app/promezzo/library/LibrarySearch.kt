@@ -25,6 +25,15 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         val isEmpty: Boolean get() = albums.isEmpty() && works.isEmpty() && songs.isEmpty()
     }
 
+    /** 検索語での再生（[findPlayable]）で選んだもの。 */
+    sealed interface Playable {
+        /** 作品の 1 つの演奏 */
+        data class InPerformance(val performance: Performance) : Playable
+
+        /** アルバム。[index] は再生を始める曲の、アルバムの中の位置 */
+        data class InAlbum(val album: Album, val index: Int) : Playable
+    }
+
     /**
      * @property name 名前だけの、照合用の文字列
      * @property texts 調べる文字列。どれか 1 つがすべての語を含めば一致とする（作品では演奏ごとに 1 つ。別々の演奏の
@@ -35,6 +44,9 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
     private val albumEntries: List<Entry<Album>>
     private val workEntries: List<Entry<Work>>
     private val songEntries: List<Entry<Song>>
+
+    /** 作品の演奏。アルバム名では一致させない（アルバム名を言われたときは、アルバムを選ぶため） */
+    private val performanceEntries: List<Entry<Performance>>
 
     init {
         // 同じ作品の別の演奏の作品名でも見つかるようにする（「Symphony No. 5」の演奏を「運命」で）
@@ -50,6 +62,10 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         workEntries = works.map { work ->
             val common = workTerms.getValue(work) + composerTerms(work.composer)
             Entry(work, key(work.title), work.performances.map { p -> text(common + p.performer + p.album.title) })
+        }
+        performanceEntries = works.flatMap { work ->
+            val common = workTerms.getValue(work) + composerTerms(work.composer)
+            work.performances.map { p -> Entry(p, key(work.title), listOf(text(common + p.performer))) }
         }
         songEntries = albums.flatMap { album ->
             val performances = catalog.segmentsByAlbum[album.key].orEmpty().flatMap { p -> p.tracks.map { it.id to p } }.toMap()
@@ -68,6 +84,24 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         val words = words(query)
         if (words.isEmpty()) return Result(query)
         return Result(query, find(albumEntries, words), find(workEntries, words), find(songEntries, words))
+    }
+
+    /**
+     * 音声などの検索語 [query] で再生するものを 1 つ選ぶ。作品（作曲家、作品名、演奏者）、アルバム、曲の順に探す。なければ null。
+     *
+     * 音声の検索語は語の間に空白がないことがあるので（「ベートーヴェンの交響曲第5番」）、そのままで見つからなければ、
+     * 「の」と文字の種類の境目で区切って探す。
+     */
+    fun findPlayable(query: String): Playable? {
+        val spoken = SPOKEN_END.replace(SPOKEN_START.replace(query, ""), "")
+        val split = spoken.replace('の', ' ')
+        return listOf(query, spoken, split, SCRIPT_BOUNDARY.replace(split, " ")).distinct().firstNotNullOfOrNull { q ->
+            val words = words(q)
+            if (words.isEmpty()) return@firstNotNullOfOrNull null
+            find(performanceEntries, words).firstOrNull()?.let { Playable.InPerformance(it) }
+                ?: find(albumEntries, words).firstOrNull()?.let { Playable.InAlbum(it, 0) }
+                ?: find(songEntries, words).firstOrNull()?.let { Playable.InAlbum(it.album, it.index) }
+        }
     }
 
     private fun <T> find(entries: List<Entry<T>>, words: List<String>): List<T> =
@@ -138,6 +172,13 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         private val V_VOWELS = mapOf("ヴァ" to "バ", "ヴィ" to "ビ", "ヴェ" to "ベ", "ヴォ" to "ボ")
         private const val JAPANESE = "[\\u3041-\\u30FF\\u3005\\u4E00-\\u9FFF]"
         private val JAPANESE_SPACE = Regex("(?<=$JAPANESE) (?=$JAPANESE)")
+
+        /** 音声の検索語に残っていることがある、アプリへの指示の部分 */
+        private val SPOKEN_START = Regex("^\\s*promezzo\\s*で\\s*", RegexOption.IGNORE_CASE)
+        private val SPOKEN_END = Regex("\\s*を?\\s*(?:再生|かけて|流して|聴かせて|聞かせて)(?:して|する)?(?:ください)?\\s*$")
+
+        /** カタカナと、漢字・英数字の境目（「ベートーヴェン交響曲」） */
+        private val SCRIPT_BOUNDARY = Regex("(?<=[\\u30A1-\\u30FF])(?=[\\u4E00-\\u9FFFA-Za-z0-9])|(?<=[\\u4E00-\\u9FFFA-Za-z0-9])(?=[\\u30A1-\\u30FA])")
         private val LETTER_AND_DIGIT = Regex("(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])")
     }
 }

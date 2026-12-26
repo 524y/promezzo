@@ -139,6 +139,9 @@ class PlaybackService : MediaLibraryService() {
 
     private companion object {
         const val TAG = "PlaybackService"
+
+        /** 音声での再生の依頼を送ってくるアプリ（Gemini と Google アシスタント） */
+        const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
     }
 
     private class WakeWaitLock(context: Context) : CurveWaitingPlayer.WaitLock {
@@ -179,6 +182,9 @@ class PlaybackService : MediaLibraryService() {
         /**
          * 一覧を読むコマンドと強さを切り替えるコマンドは、システム（パネルなど）、自分のアプリ、Android Auto にだけ許可する。
          * Media3 の既定では、信頼できないコントローラーも一覧を読める。
+         *
+         * Google アプリ（Gemini）には、音声で曲を再生できるように、再生の操作だけを許可する。promezzo からは Google アプリが
+         * 見えず（パッケージの公開範囲）、信頼できないと判定されるため。許可がないと、Media3 は再生の依頼を知らせずに無視する。
          */
         @OptIn(UnstableApi::class)
         override fun onConnectAsync(
@@ -200,6 +206,9 @@ class PlaybackService : MediaLibraryService() {
                     .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
             } else {
                 result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_COMMANDS)
+                if (controller.packageName == GOOGLE_APP && controller.isPackageNameVerified) {
+                    result.setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                }
             }
             return Futures.immediateFuture(result.build())
         }
@@ -252,6 +261,7 @@ class PlaybackService : MediaLibraryService() {
         /**
          * 車の画面で曲を選ぶと、その項目の ID だけの MediaItem が 1 つ届くので、スマホの画面で同じ曲を押したときと同じ
          * 再生キューに置き換える。音声などの「音楽をかけて」（検索語のない再生の操作）では、今のキューか前回のキューを使う。
+         * 検索語のある再生の操作では、検索で見つかったものの再生キューにする。
          * 失敗にすると、Media3 は操作を無視する（再生中の曲は変わらない）。
          */
         @OptIn(UnstableApi::class)
@@ -263,7 +273,7 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val request = mediaItems.singleOrNull()
-            // 検索語での再生には対応していない。どんな語が届くかを調べられるよう、記録だけする
+            // どんな検索語が届いたかを調べられるよう、記録する
             request?.requestMetadata?.let { r ->
                 if (r.searchQuery == null && r.mediaUri == null) return@let
                 @Suppress("DEPRECATION") // 型がわからない値も、そのまま文字列にする
@@ -272,6 +282,7 @@ class PlaybackService : MediaLibraryService() {
             }
             return when {
                 request != null && BrowseTree.isTrackId(request.mediaId) -> scope.future { select(request.mediaId) }
+                request != null && request.searchQueries().isNotEmpty() -> scope.future { search(request.searchQueries()) }
                 request != null && request.isPlayAnything() -> scope.future { previousQueue(mediaSession) }
                 else -> super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
             }
@@ -279,6 +290,24 @@ class PlaybackService : MediaLibraryService() {
 
         private fun MediaItem.isPlayAnything(): Boolean =
             mediaId.isEmpty() && requestMetadata.mediaUri == null && requestMetadata.searchQuery.isNullOrBlank()
+
+        /** 音声などの検索語。相手が曲名や演奏者を分けて渡したときは、元の検索語で見つからない場合に使う。 */
+        private fun MediaItem.searchQueries(): List<String> {
+            val query = requestMetadata.searchQuery
+            if (mediaId.isNotEmpty() || query.isNullOrBlank()) return emptyList()
+            val extras = requestMetadata.extras
+            val artist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST).orEmpty()
+            val names = listOf(MediaStore.EXTRA_MEDIA_TITLE, MediaStore.EXTRA_MEDIA_ALBUM)
+                .mapNotNull { extras?.getString(it)?.ifBlank { null } }
+            return (listOf(query) + names.map { "$artist $it" } + names).distinct()
+        }
+
+        @OptIn(UnstableApi::class)
+        private suspend fun search(queries: List<String>): MediaSession.MediaItemsWithStartPosition =
+            browser.queueFromSearch(queries) ?: run {
+                Log.i(TAG, "検索語に合う曲がない")
+                throw IllegalArgumentException("検索語に合う曲がない")
+            }
 
         @OptIn(UnstableApi::class)
         private suspend fun select(id: String): MediaSession.MediaItemsWithStartPosition =
