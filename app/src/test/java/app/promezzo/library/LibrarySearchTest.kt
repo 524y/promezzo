@@ -116,6 +116,7 @@ class LibrarySearchTest {
         for (q in listOf(
             "ベートーヴェン 交響曲第9番", "ベートーヴェンの交響曲第9番", "ベートーヴェン交響曲第9番", "Karajanの第九",
             "promezzo でベートーヴェンの交響曲第9番を再生して", "ベートーヴェンの第九をかけて", "Beethoven Symphony No. 9",
+            "ベートーヴェンの交響曲第９番", // Gemini は番号を全角で送ってくることがある
         )) {
             assertEquals(q, "作品:Complete Symphonies", played(q))
         }
