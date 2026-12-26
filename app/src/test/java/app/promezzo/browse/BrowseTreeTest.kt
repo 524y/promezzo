@@ -90,6 +90,61 @@ class BrowseTreeTest {
         check(tree.children(BrowseTree.ROOT)!!)
     }
 
+    /** 下の階層まで開いて、どの一覧も上限以内で、すべての曲を 1 回ずつ選べることを確かめる。 */
+    private fun openAll(tree: BrowseTree, id: String): List<BrowseItem> {
+        val items = tree.children(id)!!
+        assertTrue("$id：${items.size} 件", items.size <= BrowseTree.MAX_ITEMS)
+        return items.flatMap { item ->
+            assertEquals(item.id, tree.item(item.id)?.id)
+            if (item.playable) listOf(item) else openAll(tree, item.id)
+        }
+    }
+
+    @Test
+    fun longListsAreSplitWithoutLosingItems() {
+        for (count in listOf(20, 21, 45, 400, 401)) {
+            val albums = List(count) { album("%03d".format(it), "カラヤン", "Symphony No. 5, Op. 67: I. Allegro") }
+            val tree = tree(*albums.toTypedArray())
+            val tracks = openAll(tree, BrowseTree.ALBUMS).map { (tree.select(it.id) as BrowseSelection.InAlbum).album }
+            assertEquals(albums, tracks)
+        }
+    }
+
+    @Test
+    fun listWithinLimitIsNotSplit() {
+        val albums = List(20) { album("$it", "カラヤン", "A") }
+        assertEquals(albums.map { it.title }, tree(*albums.toTypedArray()).children(BrowseTree.ALBUMS)!!.map { it.title })
+    }
+
+    @Test
+    fun rangeTitlesDifferFromNeighbors() {
+        val titles = ('A'..'J').map { "$it" } + "Mozart: Piano" + "Mozart: Requiem" + ('N'..'X').map { "$it" }
+        val albums = titles.map { album(it, "カラヤン", "A") }
+        val ranges = tree(*albums.toTypedArray()).children(BrowseTree.ALBUMS)!!
+        // 23 件を 11 件と 12 件に分ける。境目は Mozart: Piano と Mozart: Requiem
+        assertEquals(listOf("A〜Mozart: P", "Mozart: R〜X"), ranges.map { it.title })
+        assertEquals("A 〜 Mozart: Piano", ranges[0].subtitle)
+    }
+
+    @Test
+    fun longAlbumIsSplitByTrackNumber() {
+        val long = album("L", "グールド", *Array(32) { "Goldberg Variations, BWV 988: Var. $it" })
+        val tree = tree(long)
+        val ranges = tree.children(tree.children(BrowseTree.ALBUMS)!!.single().id)!!
+        assertEquals(listOf("1〜16 曲目", "17〜32 曲目"), ranges.map { it.title })
+        // 範囲の中の曲を選んでも、再生キューはアルバム全体になる
+        assertEquals(BrowseSelection.InAlbum(long, 16), tree.select(tree.children(ranges[1].id)!!.first().id))
+        openAll(tree, BrowseTree.COMPOSERS)
+    }
+
+    @Test
+    fun staleRangeReturnsNull() {
+        for (id in listOf("range/0-30/albums", "range/2-1/albums", "range/0-1/none", "range/x/albums", "range/0-99999999999/albums", "range/")) {
+            assertNull(id, tree.children(id))
+            assertNull(id, tree.item(id))
+        }
+    }
+
     @Test
     fun staleTrackIdNeverSelectsAnotherTrack() {
         val id = open("アルバム", a.title)[2].id

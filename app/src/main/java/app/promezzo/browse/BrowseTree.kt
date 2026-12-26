@@ -45,11 +45,20 @@ sealed interface BrowseSelection {
  * 項目の ID は「種類/キー」の形式にする。再生キューの mediaId は数字だけ（MediaStore の ID）なので、必ず区別できる。
  * 曲の ID には、一覧の中の番号ではなく MediaStore の ID を使う。車が古い一覧を表示している間にライブラリが変わっても、
  * 別の曲を再生しない。1 曲は 1 つのアルバムと 1 つの演奏にだけ含まれるので、曲の ID だけで再生キューが決まる。
+ *
+ * [MAX_ITEMS] 件を超える一覧は、範囲の項目（「ア〜カ」など）に分ける（[split]）。
  */
 class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
 
     /** [id] の項目を開いたときの一覧。[id] の項目がなければ null。 */
-    fun children(id: String): List<BrowseItem>? = when (id) {
+    fun children(id: String): List<BrowseItem>? {
+        val (listId, range) = rangeOf(id) ?: (id to null)
+        val all = fullList(listId) ?: return null
+        return split(listId, all, range ?: all.indices)
+    }
+
+    /** [id] の項目の中身を、範囲に分ける前のすべての項目で返す。[id] の項目がなければ null。 */
+    private fun fullList(id: String): List<BrowseItem>? = when (id) {
         ROOT -> TABS
         COMPOSERS -> catalog.composers.map(::composerItem).ifEmpty { listOf(EMPTY) }
         ALBUMS -> albums.map(::albumItem).ifEmpty { listOf(EMPTY) }
@@ -63,12 +72,66 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         }
     }
 
+    /**
+     * 一覧 [listId] の全項目 [all] のうち、[range] の部分の一覧。[MAX_ITEMS] 件以内ならそのまま返し、超えるときは、
+     * 項目の数がなるべく同じになるように範囲に分けて、範囲の項目を返す。範囲の中がまだ多ければ、開いたときにもう一度分ける。
+     * 範囲が [all] に収まらなければ（曲が減った後の古い ID など）null。
+     */
+    private fun split(listId: String, all: List<BrowseItem>, range: IntRange): List<BrowseItem>? {
+        if (range.isEmpty()) return emptyList()
+        if (range.first < 0 || range.last > all.lastIndex) return null
+        val size = range.count()
+        if (size <= MAX_ITEMS) return all.slice(range)
+        var capacity = MAX_ITEMS
+        while (size > capacity * MAX_ITEMS) capacity *= MAX_ITEMS
+        val count = (size + capacity - 1) / capacity
+        return List(count) { i ->
+            rangeItem(listId, all, range.first + size * i / count until range.first + size * (i + 1) / count)
+        }
+    }
+
+    /** 一覧の一部の範囲を開く項目。曲は並び順の番号で、ほかの項目は名前の初めの部分で範囲を示す。 */
+    private fun rangeItem(listId: String, all: List<BrowseItem>, range: IntRange): BrowseItem {
+        val first = all[range.first]
+        val last = all[range.last]
+        val id = idOf(RANGE, "${range.first}-${range.last}/$listId")
+        if (first.playable) return BrowseItem(id, "${range.first + 1}〜${range.last + 1} 曲目", first.group ?: first.title)
+        return BrowseItem(
+            id = id,
+            title = headOf(first.title, all.getOrNull(range.first - 1)?.title) + "〜" +
+                headOf(last.title, all.getOrNull(range.last + 1)?.title),
+            subtitle = "${first.title} 〜 ${last.title}",
+            artwork = first.artwork,
+        )
+    }
+
+    /** [title] の初めの部分。隣の範囲の端の項目 [neighbor] と区別できる長さにする（[MAX_HEAD] 文字まで）。 */
+    private fun headOf(title: String, neighbor: String?): String {
+        val common = neighbor?.let { title.commonPrefixWith(it, ignoreCase = true).length } ?: 0
+        val length = (common + 1).coerceAtMost(MAX_HEAD)
+        if (length >= title.length) return title
+        // サロゲートペアの途中で切らない
+        val end = if (title[length - 1].isHighSurrogate()) length + 1 else length
+        return title.substring(0, end).trimEnd()
+    }
+
+    /** 範囲の項目の ID [id] が指す一覧の ID と範囲。範囲の項目の ID でなければ null。 */
+    private fun rangeOf(id: String): Pair<String, IntRange>? {
+        if (typeOf(id) != RANGE) return null
+        val (first, last) = RANGE_KEY.matchEntire(keyOf(id).substringBefore('/'))?.destructured ?: return null
+        val range = (first.toIntOrNull() ?: return null)..(last.toIntOrNull() ?: return null)
+        return if (range.isEmpty()) null else keyOf(id).substringAfter('/', "") to range
+    }
+
     /** [id] の項目。なければ null。 */
     fun item(id: String): BrowseItem? = staticItem(id) ?: when (typeOf(id)) {
         COMPOSER -> composer(id)?.let(::composerItem)
         WORK -> work(id)?.let(::workItem)
         PERFORMANCE -> performance(id)?.let(::performanceItem)
         ALBUM -> album(id)?.let(::albumItem)
+        RANGE -> rangeOf(id)?.let { (listId, range) ->
+            fullList(listId)?.takeIf { range.last <= it.lastIndex }?.let { rangeItem(listId, it, range) }
+        }
         MOVEMENT, TRACK -> when (val s = select(id)) {
             is BrowseSelection.InPerformance -> movementItems(s.performance)[s.index]
             is BrowseSelection.InAlbum -> trackItems(s.album)[s.index]
@@ -165,6 +228,14 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog) {
         private const val MOVEMENT = "movement"
         private const val ALBUM = "album"
         private const val TRACK = "track"
+        private const val RANGE = "range"
+        private val RANGE_KEY = Regex("(\\d+)-(\\d+)")
+
+        /** 一覧 1 つの項目の上限。Android Auto は、これを超えた項目を知らせずに表示しない（車で確認した）。 */
+        const val MAX_ITEMS = 20
+
+        /** 範囲の項目に出す、名前の初めの部分の最大の文字数 */
+        private const val MAX_HEAD = 10
 
         /** 車の画面の上部に並ぶタブ（最大 4 つで、開ける項目だけを置ける）。 */
         val TABS = listOf(BrowseItem(COMPOSERS, "作曲家"), BrowseItem(ALBUMS, "アルバム"))
