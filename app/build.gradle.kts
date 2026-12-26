@@ -17,7 +17,7 @@ android {
         targetSdk = 37
         // Actions では実行番号を使い、ビルドのたびに増やす。ローカルのビルドは 1 になる。
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "1.0.0"
+        versionName = "1.1.0"
     }
 
     // CI では GitHub の Secret から復元した専用の鍵で署名する。どのビルドも同じ鍵で署名されるので、
