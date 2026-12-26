@@ -13,7 +13,7 @@ import app.promezzo.dsp.ProcessingLevel
 /**
  * 通知とロック画面の再生パネルに出す、処理の強さのボタン。
  *
- * 今の強さをアイコンで示し、押すと次の段階に切り替える（[ProcessingLevel.next]）。パネルでアプリが使える枠は
+ * 今の強さをアイコン（OFF・L・H。小さく表示されるので、Low と High は頭文字にする）で示し、押すと次の段階に切り替える（[ProcessingLevel.next]）。パネルでアプリが使える枠は
  * 2 つしかなく、3 段階を並べられないので、1 つのボタンにする。
  */
 @OptIn(UnstableApi::class)
@@ -32,7 +32,7 @@ object LevelButton {
             .build()
 
     @DrawableRes
-    fun iconOf(level: Int): Int = when (ProcessingLevel.presetOf(level)) {
+    private fun iconOf(level: Int): Int = when (ProcessingLevel.presetOf(level)) {
         null -> R.drawable.ic_level_off
         Preset.LOW -> R.drawable.ic_level_low
         Preset.HIGH -> R.drawable.ic_level_high
