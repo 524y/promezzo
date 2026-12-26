@@ -9,7 +9,7 @@ import kotlin.math.pow
 
 class LoudnessRangeTest {
 
-    /** 「強」と同じ値 */
+    /** 「High」と同じ値 */
     private val params = GainParams(targetLufs = -16.0, maxBoostDb = 18.0, rangeLu = 8.0)
 
     private fun energy(lufs: Double) = 10.0.pow((lufs + 0.691) / 10).toFloat()

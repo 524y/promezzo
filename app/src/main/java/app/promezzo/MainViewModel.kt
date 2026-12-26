@@ -105,7 +105,7 @@ enum class CurveNotice(val text: String) {
  * @param zoomGraph [graph] と同じ内容で、拡大表示のために曲全体を細かく分けたもの
  * @param history 実際にかけたゲインの記録（曲全体）
  * @param durationMs 曲の長さ。わからなければ 0
- * @param targetLufs 目標ラウドネス。処理の強さがオフのときは null
+ * @param targetLufs 目標ラウドネス。処理の強さが OFF のときは null
  * @param gainDb 実際にかけているゲインの現在値（一時停止中は止める前の値）。シークの直後などで、まだわからなければ null
  */
 class GainGraphState(
@@ -431,12 +431,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val enabled = chain.enabled
         val applied = chain.applied?.takeIf { it.mediaId == mediaId }
-        // 一時停止中にオフにしたときは、処理が進まず applied が前の値のままなので、0 にする
+        // 一時停止中に OFF にしたときは、処理が進まず applied が前の値のままなので、0 にする
         val gainNow = if (!enabled && !player.isPlaying) 0.0 else applied?.gainDb
 
         // 通しのグラフと、拡大表示用の細かいグラフ
         val graphs = profile?.let {
-            // 処理の強さがオフでも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
+            // 処理の強さが OFF でも曲線は前の強さで計算してあるが、かけていないのでグラフには使わない
             val curve = if (enabled) chain.curves[mediaId] else null
             val key = GraphKey(mediaId, it.energies.size, enabled, curve, durationMs)
             graphCache?.takeIf { (k, _) -> k == key }?.second

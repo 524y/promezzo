@@ -10,7 +10,7 @@ class ProcessingLevelTest {
 
     @Test
     fun levels_mapToPresetsInOrder() {
-        assertEquals(listOf("オフ", "弱", "強"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
+        assertEquals(listOf("OFF", "Low", "High"), ProcessingLevel.all.map { ProcessingLevel.label(it) })
         assertEquals(1, ProcessingLevel.of(true, Preset.LOW))
         assertEquals(2, ProcessingLevel.of(true, Preset.HIGH))
         assertEquals(0, ProcessingLevel.of(false, Preset.HIGH))

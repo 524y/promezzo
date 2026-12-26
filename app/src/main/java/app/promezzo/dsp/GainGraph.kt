@@ -83,7 +83,7 @@ class GainGraph(
             return ceil(seconds / ZOOM_POINT_SECONDS).toInt().coerceAtLeast(1)
         }
 
-        /** 処理なし（処理の強さがオフ）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB。 */
+        /** 処理なし（処理の強さが OFF）のグラフ。処理後の音量は元の音量と同じ、ゲインは 0 dB。 */
         fun unprocessed(energies: FloatArray, durationSeconds: Double, points: Int): GainGraph =
             build(energies, FloatArray(energies.size), durationSeconds, points)
     }

@@ -673,7 +673,7 @@ private fun NowPlayingBar(
     }
 }
 
-/** 処理の強さ（オフ・弱・強）の選択と、詳細の表示の切り替え。 */
+/** 処理の強さ（OFF・Low・High）の選択と、詳細の表示の切り替え。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LevelSelector(

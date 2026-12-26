@@ -16,7 +16,7 @@ data class DspSettings(
     /** 処理の強さの段階（[ProcessingLevel]） */
     val level: Int get() = ProcessingLevel.of(enabled, preset)
 
-    /** 処理の強さを変えた設定。オフにしてもプリセットは残す。 */
+    /** 処理の強さを変えた設定。OFF にしてもプリセットは残す。 */
     fun withLevel(level: Int): DspSettings {
         val preset = ProcessingLevel.presetOf(level) ?: return copy(enabled = false)
         return copy(enabled = true, preset = preset)
