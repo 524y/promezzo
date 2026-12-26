@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- 一覧（スマホの画面と車の画面） -->
+    <string name="composers">作曲家</string>
+    <string name="albums">アルバム</string>
+    <string name="unknown_composer">作曲家不明</string>
+    <string name="unknown_performer">演奏者不明</string>
+    <string name="no_music">音楽ファイルが見つかりません</string>
+    <plurals name="work_count">
+        <item quantity="other">%d 作品</item>
+    </plurals>
+    <plurals name="performance_count">
+        <item quantity="other">%d 演奏</item>
+    </plurals>
+    <plurals name="track_count">
+        <item quantity="other">%d 曲</item>
+    </plurals>
+    <!-- 1 行に並べる項目の区切り -->
+    <string name="separator">" ・ "</string>
+    <!-- 音源の種類の区切り（「FLAC 24bit/96kHz、FLAC 16bit/44.1kHz ほか」） -->
+    <string name="format_separator">、</string>
+    <string name="format_more">%s ほか</string>
+    <!-- 作曲家と作品名 -->
+    <string name="composer_and_work">%1$s：%2$s</string>
+    <!-- 作品名がわからず、アルバム名を代わりに使った作品の見出し -->
+    <string name="work_from_album_title">%s（アルバム名）</string>
+    <string name="analyzed">解析済み</string>
+    <string name="partly_analyzed">解析 %1$d/%2$d 曲</string>
+    <string name="not_analyzed">未解析</string>
+    <string name="current_track">現在の曲</string>
+
+    <!-- 車の画面だけに出すもの -->
+    <string name="track_range">%1$d〜%2$d 曲目</string>
+    <string name="name_range">%1$s〜%2$s</string>
+    <string name="full_name_range">%1$s 〜 %2$s</string>
+    <string name="car_no_permission">スマホで promezzo を開いて、曲の読み込みを許可してください</string>
+
+    <!-- 上部のバーと権限の画面 -->
+    <string name="back">戻る</string>
+    <string name="search">検索</string>
+    <string name="queue">再生キュー</string>
+    <string name="queue_title">再生キュー（%d 曲）</string>
+    <string name="clear_queue">すべてクリア</string>
+    <string name="permission_reason">端末内の音楽ファイルを読み込むために、音楽とオーディオへのアクセスを許可してください。</string>
+    <string name="grant_permission">アクセスを許可</string>
+
+    <!-- 検索 -->
+    <string name="search_hint">アルバム、作品、曲</string>
+    <string name="clear_search">検索語を消す</string>
+    <string name="no_results">見つかりません</string>
+    <string name="found_albums">アルバム（%d 件）</string>
+    <string name="found_works">作品（%d 件）</string>
+    <string name="found_tracks">曲（%d 件）</string>
+    <string name="show_all_albums">アルバム をすべて表示</string>
+    <string name="show_all_works">作品 をすべて表示</string>
+    <string name="show_all_tracks">曲 をすべて表示</string>
+
+    <!-- 再生とキュー -->
+    <string name="play">再生</string>
+    <string name="pause">一時停止</string>
+    <string name="previous_track">前の曲</string>
+    <string name="next_track">次の曲</string>
+    <string name="add_to_queue">キューに追加</string>
+    <string name="queue_menu">再生とキューのメニュー</string>
+    <string name="queue_empty">キューは空です</string>
+    <string name="remove_from_queue">キューから削除</string>
+    <plurals name="added_to_queue">
+        <item quantity="other">%d 曲をキューに追加しました</item>
+    </plurals>
+    <string name="open_album">アルバムを開く</string>
+    <string name="current_album">再生中の曲のアルバム</string>
+    <string name="no_track_for_query">「%s」に合う曲が見つかりません</string>
+
+    <!-- 音量の調整 -->
+    <string name="level_button">音量の調整：%s</string>
+    <string name="show_details">詳細を表示</string>
+    <string name="hide_details">詳細を隠す</string>
+    <string name="level_off_description">処理なしで再生</string>
+    <string name="level_description">目標 %1$s ・ 幅 %2$d LU ・ 最大 +%3$d dB</string>
+    <string name="waiting_for_curve">解析中：ゲイン曲線ができるまで待っています</string>
+    <string name="playing_without_curve">ゲイン曲線がないため、元の音量で再生しています</string>
+
+    <!-- グラフ -->
+    <string name="graph_original">元の音量</string>
+    <string name="graph_processed">処理後</string>
+    <string name="graph_target">目標</string>
+    <string name="graph_no_processing">処理なし</string>
+    <string name="graph_zoom">拡大 %1$s〜%2$s</string>
+    <string name="graph_gain">ゲイン</string>
+    <string name="graph_curve">曲線</string>
+    <string name="graph_applied">実際</string>
+    <string name="graph_applied_value">実際 %s</string>
+    <string name="graph_gain_range">%1$d〜+%2$d dB</string>
+
+    <!-- 再生できなかった曲の知らせ。最後の %s は理由 -->
+    <string name="failure_one_skipped">「%1$s」を再生できないため、次の曲に進みました（%2$s）</string>
+    <string name="failure_one">「%1$s」を再生できません（%2$s）</string>
+    <string name="failure_many_skipped">「%1$s」など %2$d 曲を再生できないため、次の曲に進みました（%3$s）</string>
+    <string name="failure_many">「%1$s」など %2$d 曲を再生できません（%3$s）</string>
+    <string name="failure_file_not_found">ファイルが見つかりません</string>
+    <string name="failure_no_permission">ファイルを読み込む権限がありません</string>
+    <string name="failure_unreadable">ファイルを読み込めません</string>
+    <string name="failure_unsupported">対応していない形式か、ファイルが壊れています</string>
+    <string name="failure_other">再生中に問題が起きました</string>
+    <!-- 今の文言の言語。作曲家の名前と並び順をこれに合わせる -->
+    <string name="language">ja</string>
+</resources>

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
@@ -29,12 +30,14 @@ import app.promezzo.browse.BrowseTree
 import app.promezzo.browse.LibraryBrowser
 import app.promezzo.dsp.CurveHold
 import app.promezzo.dsp.ProcessingLevel
+import app.promezzo.library.Library
 import app.promezzo.library.LibraryStore
 import app.promezzo.queue.QueueRecorder
 import app.promezzo.queue.QueueStore
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -54,6 +57,10 @@ class PlaybackService : MediaLibraryService() {
     private var queueRecorder: QueueRecorder? = null
     private var waitLock: WakeWaitLock? = null
     private var levelBadge: LevelBadge? = null
+    private var browser: LibraryBrowser? = null
+
+    /** 通知のボタンと車の一覧に使った文言の言語 */
+    private var language: Locale? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -78,7 +85,8 @@ class PlaybackService : MediaLibraryService() {
             .build()
         val lock = WakeWaitLock(this).also { waitLock = it }
         val sessionPlayer = CurveWaitingPlayer(player, DspController.chain, scope, lock, DeviceOutputs(this))
-        val browser = LibraryBrowser(this)
+        val browser = LibraryBrowser(this).also { this.browser = it }
+        language = Library.languageOf(this)
         val mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, Callback(this, scope, browser))
             .setSessionActivity(openAppIntent())
             .setMediaButtonPreferences(listOf(LevelButton.of(this, DspController.settings.value.level)))
@@ -106,6 +114,23 @@ class PlaybackService : MediaLibraryService() {
         sessionPlayer.addListener(FailedTrackSkipper(sessionPlayer))
     }
 
+    /** 画面の言語が変わったら、通知のボタンの名前と、車の画面で開いた一覧を新しい言語にする。 */
+    @OptIn(UnstableApi::class)
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val current = Library.languageOf(this)
+        if (current == language) return
+        language = current
+        val session = session ?: return
+        session.setMediaButtonPreferences(listOf(LevelButton.of(this, DspController.settings.value.level)))
+        scope.launch {
+            // 作曲家の名前と並び順も言語で変わる。曲のほうは、変わったライブラリを受け取る処理が更新を知らせる
+            if (LibraryStore.hasPermission(this@PlaybackService)) LibraryStore.refresh(this@PlaybackService)
+            (browser?.opened().orEmpty() + BrowseTree.ROOT).distinct()
+                .forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+        }
+    }
+
     /** 通知とロック画面の再生パネルを押したときに、アプリの画面を開く。 */
     private fun openAppIntent(): PendingIntent =
         PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -122,6 +147,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         curveCoordinator?.stop()
         curveCoordinator = null
+        browser = null
         queueRecorder?.stop()
         queueRecorder = null
         levelBadge?.stop()

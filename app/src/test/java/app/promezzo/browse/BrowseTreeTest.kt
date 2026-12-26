@@ -10,6 +10,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class BrowseTreeTest {
 
@@ -34,7 +35,7 @@ class BrowseTreeTest {
     )
     private val b = album("2|Music/B/", "クライバー", "Symphony No. 5, Op. 67: I. Allegro", "Symphony No. 5, Op. 67: II. Andante", length = 90_000)
 
-    private fun tree(vararg albums: Album) = BrowseTree(albums.toList(), LibraryCatalog.build(albums.toList()), JapaneseText)
+    private fun tree(vararg albums: Album) = BrowseTree(albums.toList(), LibraryCatalog.build(albums.toList(), Locale.JAPANESE), JapaneseText)
 
     private val tree = tree(a, b)
 

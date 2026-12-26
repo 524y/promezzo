@@ -156,7 +156,9 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
 
         private fun composerTerms(composer: Composer?): List<String> {
             if (composer == null) return emptyList()
-            return listOf(composer.displayName) + composer.entry?.aliases.orEmpty()
+            val entry = composer.entry ?: return listOf(composer.displayName)
+            // どの言語の画面でも、日本語と英語のどちらの名前でも見つかるようにする
+            return listOf(entry.japaneseName, entry.englishName) + entry.aliases
         }
 
         /**

@@ -73,6 +73,12 @@ Media3 の挙動は 1.11.1 で確認した。Media3 を更新するときと、M
 - ジェスチャーのバーを表示しない設定（motorola edge 60 で確認）では `WindowInsets.navigationBars` が 0 になる。画面の下端の余白は
   `mandatorySystemGestures` と大きいほうを使う。
 
+### 文言と言語
+
+- 画面、通知、車の一覧に出す文言はコードに直接書かず、`values/strings.xml`（英語）と `values-ja/strings.xml`（日本語）の両方に書く。
+  ログと例外のメッセージは日本語で直接書く。
+- 作品や作曲家の ID を、表示名や並び順から作らない（言語を変えると、開いている画面と再生キューが別のものを指す）。
+
 ### Android Auto
 
 - `onGetLibraryRoot` ではライブラリの読み込みを待たない。Media3 は、結果が出るまで相手のスレッドを止める。

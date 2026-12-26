@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class LibraryCatalogTest {
 
@@ -36,7 +37,7 @@ class LibraryCatalogTest {
             durations = listOf(500_000, 560_000))
         val c = album("C", listOf("Symphony No. 6 in F, Op. 68: I. Allegro", "Symphony No. 6 in F, Op. 68: II. Andante"),
             composer = "Beethoven")
-        val catalog = LibraryCatalog.build(listOf(a, b, c))
+        val catalog = LibraryCatalog.build(listOf(a, b, c), Locale.JAPANESE)
         val works = catalog.composers.single().works
         assertEquals(2, works.size)
         assertEquals(setOf("A", "B"), works.first { it.title.contains("5") }.performances.map { it.album.key }.toSet())
@@ -61,7 +62,7 @@ class LibraryCatalogTest {
         val known = album("K", listOf("Beethoven: Symphony #5 In C Minor, Op. 67 - 1. Allegro"), composer = "Beethoven")
         val unknown = album("U", listOf("Symphonie No. 5 c-Moll, Op. 67: I. Allegro con brio", "Symphonie No. 5 c-Moll, Op. 67: II. Andante"),
             artist = "Berliner Philharmoniker")
-        val catalog = LibraryCatalog.build(listOf(known, unknown))
+        val catalog = LibraryCatalog.build(listOf(known, unknown), Locale.JAPANESE)
         assertEquals(1, catalog.composers.size)
         assertEquals(2, catalog.composers.single().works.single().performances.size)
     }
@@ -71,7 +72,7 @@ class LibraryCatalogTest {
         val titles = listOf("Symphony No. 9 in E Minor, Op.95: I. Adagio", "Symphony No. 9 in E Minor, Op.95: II. Largo")
         val cd = album("CD", titles, composer = "Dvorak", durations = listOf(600_000, 720_000))
         val hd = album("HD", titles, composer = "Dvorak", durations = listOf(600_900, 719_500), sampleRate = 96000, bits = 24)
-        val catalog = LibraryCatalog.build(listOf(cd, hd))
+        val catalog = LibraryCatalog.build(listOf(cd, hd), Locale.JAPANESE)
         assertEquals(listOf("HD"), catalog.composers.single().works.single().performances.map { it.album.key })
         // アルバムの作品の区切りは両方とも残る
         assertEquals(setOf("CD", "HD"), catalog.segmentsByAlbum.keys)
@@ -81,9 +82,21 @@ class LibraryCatalogTest {
     fun unknownComposerIsLastAndWorkIdsFollowSegments() {
         val pop = album("Pop", listOf("Love me do", "Please please me", "From me to you"), artist = "The Beatles")
         val classic = album("Planets", listOf("Mars", "Venus", "Mercury"), composer = "Gustav Holst")
-        val catalog = LibraryCatalog.build(listOf(pop, classic))
+        val catalog = LibraryCatalog.build(listOf(pop, classic), Locale.JAPANESE)
         assertEquals(listOf("ホルスト", null), catalog.composers.map { it.composer?.displayName })
         val ids = catalog.workIds(classic)
         assertEquals(1, ids.distinct().size)
+    }
+
+    @Test
+    fun composerNamesAndOrderFollowLanguage() {
+        val albums = listOf("Richard Strauss", "Antonin Dvorak", "Johann Sebastian Bach", "Nobody Known")
+            .mapIndexed { i, composer -> album("$i", listOf("Piece $i"), composer = composer) }
+        fun names(locale: Locale) = LibraryCatalog.build(albums, locale).composers.map { it.composer?.displayName }
+        assertEquals(listOf("Bach", "Dvořák", "Nobody Known", "Strauss, Richard"), names(Locale.ENGLISH))
+        assertEquals(setOf("バッハ", "ドヴォルザーク", "Nobody Known", "リヒャルト・シュトラウス"), names(Locale.JAPANESE).toSet())
+        // 言語が変わっても、開いている画面と再生キューが同じものを指すよう、ID は変えない
+        fun ids(locale: Locale) = LibraryCatalog.build(albums, locale).composers.flatMap { c -> c.works.map { Triple(c.key, it.key, it.performances.single().id) } }.toSet()
+        assertEquals(ids(Locale.ENGLISH), ids(Locale.JAPANESE))
     }
 }

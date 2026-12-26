@@ -2,6 +2,7 @@ package app.promezzo.library
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Locale
 
 class AlbumRowsTest {
 
@@ -16,7 +17,7 @@ class AlbumRowsTest {
         },
     )
 
-    private fun rows(album: Album) = AlbumRows.build(album, LibraryCatalog.build(listOf(album)).segmentsByAlbum.getValue(album.key))
+    private fun rows(album: Album) = AlbumRows.build(album, LibraryCatalog.build(listOf(album), Locale.JAPANESE).segmentsByAlbum.getValue(album.key))
 
     private val symphonies = rows(
         album(

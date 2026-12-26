@@ -20,7 +20,7 @@ object LibraryStore {
 
     private val mutex = Mutex()
 
-    /** MediaStore を読み直す。前回から曲の追加、削除、変更がなければ、前回と同じオブジェクトを返す。 */
+    /** MediaStore を読み直す。前回から曲の追加、削除、変更がなく、画面の言語も同じなら、前回と同じオブジェクトを返す。 */
     suspend fun refresh(context: Context): Library = mutex.withLock { load(context) }
 
     /** 読み込み済みのライブラリ。まだなら読み込む。 */

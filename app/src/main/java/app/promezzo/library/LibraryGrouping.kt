@@ -39,7 +39,7 @@ object LibraryGrouping {
      * MediaStore の album_id はアルバム名が同じなら別のフォルダの録音でも同じ値になる。
      * クラシックでは「交響曲第5番」のような同名アルバムが多いため、フォルダも合わせてキーにする。
      */
-    fun groupIntoAlbums(tracks: List<Track>, locale: Locale = Locale.getDefault()): List<Album> {
+    fun groupIntoAlbums(tracks: List<Track>, locale: Locale): List<Album> {
         val collator = Collator.getInstance(locale)
         return tracks
             .groupBy { "${it.albumId}|${it.relativePath.orEmpty()}" }

@@ -65,12 +65,13 @@ object LibraryCatalog {
     /** 重複した録音とみなす、曲の長さの差の上限 */
     private const val DUPLICATE_TOLERANCE_MS = 2000L
 
-    fun build(albums: List<Album>, locale: Locale = Locale.JAPANESE): Catalog {
+    /** @param locale 画面の言語。作曲家の表示名と、一覧の並び順に使う */
+    fun build(albums: List<Album>, locale: Locale): Catalog {
         val collator = Collator.getInstance(locale)
         val performances = albums.flatMap { album ->
             WorkGrouping.group(album).mapIndexed { i, seg -> Performance("${album.key}#$i", album, seg) }
         }
-        val resolved = inferComposers(performances)
+        val resolved = inferComposers(performances).map { it.copy(segment = it.segment.copy(composer = it.segment.composer?.localized(locale))) }
         val byAlbum = resolved.groupBy { it.album.key }
 
         val composers = resolved.groupBy { it.segment.composer?.key }.map { (_, list) ->

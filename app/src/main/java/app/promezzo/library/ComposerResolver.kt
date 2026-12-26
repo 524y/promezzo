@@ -1,7 +1,13 @@
 package app.promezzo.library
 
+import java.util.Locale
+
 /** 作曲家。辞書にある作曲家は id で、辞書にない作曲家はタグの表記を正規化した文字列で区別する。 */
 data class Composer(val key: String, val displayName: String) {
+
+    /** 表示名を [locale] の言語にしたもの。辞書にない作曲家はタグの表記のまま */
+    fun localized(locale: Locale): Composer =
+        entry?.let { copy(displayName = if (locale.language == Locale.JAPANESE.language) it.japaneseName else it.englishName) } ?: this
 
     /** 辞書の項目。辞書にない作曲家は null */
     val entry: ComposerDirectory.Entry?
@@ -10,7 +16,8 @@ data class Composer(val key: String, val displayName: String) {
     companion object {
         private const val ID_PREFIX = "id:"
 
-        fun of(entry: ComposerDirectory.Entry) = Composer("$ID_PREFIX${entry.id}", entry.displayName)
+        /** 表示名は日本語。一覧を作るときに、画面の言語にする（[localized]） */
+        fun of(entry: ComposerDirectory.Entry) = Composer("$ID_PREFIX${entry.id}", entry.japaneseName)
 
         /** 辞書にない作曲家。生没年を取り除き、「/」で同じ名前を併記していれば 1 つにする。 */
         fun raw(tag: String): Composer? {

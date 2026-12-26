@@ -3,6 +3,7 @@ package app.promezzo.library
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class LibrarySearchTest {
 
@@ -38,7 +39,7 @@ class LibrarySearchTest {
     private val dvorak = album("ヴァイオリン名曲集", "Josef Suk", null, "Dvořák: Romance", "Bach: Partita No. 15")
 
     private val albums = listOf(ninth, fifth, fifthEnglish, sonata, dvorak)
-    private val search = LibrarySearch(albums, LibraryCatalog.build(albums))
+    private val search = LibrarySearch(albums, LibraryCatalog.build(albums, Locale.JAPANESE))
 
     private fun albumsOf(query: String) = search.search(query).albums.map { it.title }
     private fun songsOf(query: String) = search.search(query).songs.map { it.album.title to it.index }
@@ -147,7 +148,7 @@ class LibrarySearchTest {
 
     @Test
     fun findsUnknownComposerByAlbumTitle() {
-        val search = (albums + concertos).let { LibrarySearch(it, LibraryCatalog.build(it)) }
+        val search = (albums + concertos).let { LibrarySearch(it, LibraryCatalog.build(it, Locale.JAPANESE)) }
         fun start(query: String) = search.findPlayable(query)
         for (q in listOf("シベリウス ヴァイオリン協奏曲", "シベリウス バイオリン協奏曲", "シベリウスのヴァイオリン協奏曲")) {
             assertEquals(q, LibrarySearch.Playable.InAlbum(concertos, 0), start(q))
@@ -159,5 +160,14 @@ class LibrarySearchTest {
         assertEquals(listOf(concertos), search.search("シベリウス").albums)
         assertEquals(2, search.search("シベリウス").works.size)
         assertEquals(4, search.search("シベリウス").songs.size)
+    }
+
+    @Test
+    fun composersAreFoundByEitherLanguageInEitherLanguage() {
+        val liszt = album("Etudes", "Pianist", "Franz Liszt", "La campanella")
+        for (locale in listOf(Locale.JAPANESE, Locale.ENGLISH)) {
+            val search = LibrarySearch(listOf(liszt), LibraryCatalog.build(listOf(liszt), locale))
+            for (query in listOf("リスト", "liszt")) assertEquals("$locale $query", 1, search.search(query).works.size)
+        }
     }
 }

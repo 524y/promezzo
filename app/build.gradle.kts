@@ -48,6 +48,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    androidResources {
+        // 端末の設定の「アプリの言語」に、日本語と英語を出す（values の言語は res/resources.properties に書く）
+        generateLocaleConfig = true
+        // ライブラリだけがほかの言語に対応していると、その言語の端末で文言の言語が混ざる
+        localeFilters += listOf("en", "ja")
+    }
+
     buildFeatures {
         compose = true
     }

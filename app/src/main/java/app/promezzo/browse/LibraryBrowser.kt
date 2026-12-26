@@ -86,6 +86,9 @@ class LibraryBrowser(private val context: Context) {
         return MediaItemsWithStartPosition(items, index, 0L)
     }
 
+    /** 開いたことのある一覧の ID。 */
+    fun opened(): List<String> = opened.keys.toList()
+
     /** ライブラリが [current] に変わったときに、読み直しが必要な一覧の ID。 */
     fun outdated(current: Library): List<String> = opened.filterValues { it !== current }.keys.toList()
 
