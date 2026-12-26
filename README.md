@@ -32,7 +32,7 @@ Spotify や YouTube Music など、ほかのアプリで再生する音楽の音
 
 | 作曲家から曲を探す | 音量の変化をグラフで見る |
 |---|---|
-| <img src="docs/images/composers.png" alt="作曲家の一覧の画面。名前と作品の数が並び、下に再生中の曲と「オフ・弱・強」のボタンがある" width="300"> | <img src="docs/images/player.png" alt="ボレロを再生している画面。元の音量と、小さい音を大きくした後の音量をグラフで表示している" width="300"> |
+| <img src="docs/images/composers.png" alt="作曲家の一覧の画面。名前と作品の数が並び、下に再生中の曲と「OFF・Low・High」のボタンがある" width="300"> | <img src="docs/images/player.png" alt="ボレロを再生している画面。元の音量と、小さい音を大きくした後の音量をグラフで表示している" width="300"> |
 
 ## 使い方
 
