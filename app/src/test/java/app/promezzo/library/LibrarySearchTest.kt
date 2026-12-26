@@ -194,4 +194,21 @@ class LibrarySearchTest {
             assertEquals(q, null, played(q))
         }
     }
+
+    @Test
+    fun originalWorkIsPlayedBeforeArrangement() {
+        val ode = album("Beethoven Or Bust", "Don Dorsey", "Beethoven", "Ode to Ludwig (based on Ode to Joy from Symphony No. 9)")
+        val ninth = album("Ninth", "Karajan", "Beethoven", "Symphonie no 9 en ré mineur op. 125: I. Allegro")
+        for (locale in listOf(Locale.ENGLISH, Locale.JAPANESE)) {
+            for (albums in listOf(listOf(ode, ninth), listOf(ninth, ode))) {
+                val search = LibrarySearch(albums, LibraryCatalog.build(albums, locale))
+                fun played(q: String) = (search.findPlayable(q) as LibrarySearch.Playable.InPerformance).performance.album
+                for (q in listOf("Play Beethoven's Ninth Symphony on promezzo", "Symphony No. 9 by Beethoven", "Beethoven Symphony No. 9", "ベートーヴェンの交響曲第9番")) {
+                    assertEquals("$locale $q", ninth, played(q))
+                }
+                // 編曲のほうを頼まれたら、編曲を選ぶ
+                assertEquals(ode, played("Ode to Ludwig"))
+            }
+        }
+    }
 }

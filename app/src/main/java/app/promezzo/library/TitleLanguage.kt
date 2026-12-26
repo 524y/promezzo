@@ -9,6 +9,8 @@ object TitleLanguage {
     fun choose(titles: List<String>, locale: Locale): String = titles.maxBy { score(it, locale) }
 
     private fun score(title: String, locale: Locale): Int {
+        // 曲種のない名前（「第4番 ト長調」）は、何の作品かわからないので、ほかに名前があれば使わない
+        if (NUMBER_ONLY.containsMatchIn(title)) return -1
         val japanese = JAPANESE.containsMatchIn(title)
         if (locale.language == Locale.JAPANESE.language) return if (japanese) 1 else 0
         return when {
@@ -19,6 +21,9 @@ object TitleLanguage {
     }
 
     private val JAPANESE = Regex("[\\u3041-\\u30FF\\u3005\\u4E00-\\u9FFF]")
+
+    /** 曲種がなく、番号から始まる名前 */
+    private val NUMBER_ONLY = Regex("^\\s*(?:第\\s*\\d+\\s*番|(?:no|nr)\\.?\\s*\\d+)", RegexOption.IGNORE_CASE)
 
     /** ドイツ語、フランス語、イタリア語の作品名によく使われ、英語の作品名には使われない語（[TextNorm.fold] した形） */
     private val OTHER_LANGUAGES = Regex(

@@ -123,5 +123,10 @@ class LibraryCatalogTest {
         assertEquals(french, title(Locale.ENGLISH, japanese, french, german))
         assertEquals(french, title(Locale.JAPANESE, french, german, english))
         assertEquals(japanese, title(Locale.ENGLISH, japanese))
+        // 曲種のない名前は、ほかに名前がないときだけ使う
+        val numberOnly = "第4番 ト長調 Op.58"
+        val concerto = "Piano Concerto No. 4 in G Major, Op. 58"
+        assertEquals(concerto, title(Locale.JAPANESE, numberOnly, concerto))
+        assertEquals(numberOnly, title(Locale.JAPANESE, numberOnly))
     }
 }

@@ -35,10 +35,12 @@ object WorkIdentity {
     /** [genre] の曲種の、ほかの言語や表記での名前（「交響曲」なら「symphony」など）。曲種がわからなければ空。 */
     fun genreNames(text: String): List<String> = findGenre(text)?.second.orEmpty().map { it.trim() }
 
+    /** ほかの作品の抜粋や編曲（「… from Symphony No. 9」「交響曲第9番より」）か。その作品とはみなさない。 */
+    fun isExcerpt(text: String): Boolean = EXCERPT.containsMatchIn(TextNorm.fold(text))
+
     private fun findGenre(text: String): Pair<String, List<String>>? {
         val folded = TextNorm.fold(text)
-        // 抜粋や編曲（「… from Symphony No. 9」「交響曲第9番より」）は、その作品とはみなさない
-        if (EXCERPT.containsMatchIn(folded)) return null
+        if (isExcerpt(text)) return null
         return GENRES.firstOrNull { (_, words) -> words.any { folded.contains(it) } }
     }
 

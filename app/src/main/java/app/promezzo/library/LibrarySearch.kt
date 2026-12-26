@@ -48,6 +48,9 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
     /** 検索語での再生に使う、作品の演奏。アルバム名では一致させない（アルバム名を言われたときは、アルバムを選ぶため） */
     private val performanceEntries: List<Entry<Playable>>
 
+    /** [performanceEntries] のうち、ほかの作品の抜粋や編曲 */
+    private val excerpts: Set<Playable>
+
     init {
         // 同じ作品の別の演奏の作品名でも見つかるようにする（「Symphony No. 5」の演奏を「運命」で）
         val works = catalog.composers.flatMap { it.works }
@@ -75,6 +78,7 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
                 work.performances.map { p -> text(terms + composersOf(p).flatMap { composerTerms(it) } + p.performer + p.album.title) },
             )
         }
+        val excerpts = mutableSetOf<Playable>()
         performanceEntries = works.flatMap { work ->
             work.performances.map { p ->
                 val hints = hintsByAlbum[p.album.key].orEmpty()
@@ -86,9 +90,11 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
                 } else {
                     Playable.InPerformance(p)
                 }
+                if (WorkIdentity.isExcerpt(p.segment.title)) excerpts += playable
                 Entry(playable, key(work.title), listOf(text(workTerms.getValue(work) + composers.flatMap { composerTerms(it) } + p.performer)))
             }
         }
+        this.excerpts = excerpts
         songEntries = albums.flatMap { album ->
             val performances = catalog.segmentsByAlbum[album.key].orEmpty().flatMap { p -> p.tracks.map { it.id to p } }.toMap()
             album.tracks.mapIndexed { i, track ->
@@ -122,7 +128,8 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         return (japanese + EnglishQuery.candidates(query)).distinct().firstNotNullOfOrNull { q ->
             val words = words(q)
             if (words.isEmpty()) return@firstNotNullOfOrNull null
-            find(performanceEntries, words).firstOrNull()
+            // 「Symphony No. 9」を頼まれたときに、それを元にした曲（「… from Symphony No. 9」）より、作品そのものを選ぶ
+            find(performanceEntries, words).minByOrNull { if (it in excerpts) 1 else 0 }
                 ?: find(albumEntries, words).firstOrNull()?.let { Playable.InAlbum(it, 0) }
                 ?: find(songEntries, words).firstOrNull()?.let { Playable.InAlbum(it.album, it.index) }
         }
