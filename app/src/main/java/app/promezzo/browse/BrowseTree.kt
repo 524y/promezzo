@@ -7,6 +7,7 @@ import app.promezzo.library.LibraryText
 import app.promezzo.library.Performance
 import app.promezzo.library.Track
 import app.promezzo.library.Work
+import app.promezzo.library.WorkKind
 import app.promezzo.library.composerName
 import app.promezzo.library.heading
 import app.promezzo.library.join
@@ -45,6 +46,7 @@ sealed interface BrowseSelection {
  *
  * - 作曲家 → 作品 → 演奏 → 楽章（演奏が 1 つだけの作品は、演奏の一覧を飛ばす）
  * - アルバム → 曲
+ * - ジャンル → アルバム → 曲（スマホの画面では、アルバムの一覧の絞り込みで選ぶ）
  *
  * 項目の ID は「種類/キー」の形式にする。再生キューの mediaId は数字だけ（MediaStore の ID）なので、必ず区別できる。
  * 曲の ID には、一覧の中の番号ではなく MediaStore の ID を使う。車が古い一覧を表示している間にライブラリが変わっても、
@@ -66,12 +68,14 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         ROOT -> tabs(text)
         COMPOSERS -> catalog.composers.map(::composerItem).ifEmpty { listOf(message(text.noMusic)) }
         ALBUMS -> albums.map(::albumItem).ifEmpty { listOf(message(text.noMusic)) }
+        GENRES -> kinds.map(::kindItem).ifEmpty { listOf(message(text.noMusic)) }
         MESSAGE -> emptyList()
         else -> when (typeOf(id)) {
             COMPOSER -> composer(id)?.works?.map(::workItem)
             WORK -> work(id)?.performances?.map(::performanceItem)
             PERFORMANCE -> performance(id)?.let(::movementItems)
             ALBUM -> album(id)?.let(::trackItems)
+            GENRE -> kind(id)?.let { albumsOf(it).map(::albumItem) }
             else -> null
         }
     }
@@ -135,6 +139,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         WORK -> work(id)?.let(::workItem)
         PERFORMANCE -> performance(id)?.let(::performanceItem)
         ALBUM -> album(id)?.let(::albumItem)
+        GENRE -> kind(id)?.let(::kindItem)
         RANGE -> rangeOf(id)?.let { (listId, range) ->
             fullList(listId)?.takeIf { range.last <= it.lastIndex }?.let { rangeItem(listId, it, range) }
         }
@@ -171,6 +176,15 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         keyOf(id).let { key -> catalog.segmentsByAlbum.values.firstNotNullOfOrNull { list -> list.find { it.id == key } } }
 
     private fun album(id: String): Album? = keyOf(id).let { key -> albums.find { it.key == key } }
+
+    /** アルバムのある曲種 */
+    private val kinds: List<WorkKind> get() = WorkKind.entries.filter { kind -> albums.any { kind in catalog.kinds(it) } }
+
+    private fun kind(id: String): WorkKind? = keyOf(id).let { key -> kinds.find { it.name == key } }
+
+    private fun albumsOf(kind: WorkKind) = albums.filter { kind in catalog.kinds(it) }
+
+    private fun kindItem(kind: WorkKind) = BrowseItem(idOf(GENRE, kind.name), text.kind(kind), text.albumCount(albumsOf(kind).size))
 
     private fun composerItem(c: ComposerWorks) =
         BrowseItem(idOf(COMPOSER, c.key), text.composerName(c.composer), text.works(c.works.size))
@@ -224,6 +238,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         const val ROOT = "root"
         const val COMPOSERS = "composers"
         const val ALBUMS = "albums"
+        const val GENRES = "genres"
         private const val MESSAGE = "message"
 
         private const val COMPOSER = "composer"
@@ -232,6 +247,7 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         private const val MOVEMENT = "movement"
         private const val ALBUM = "album"
         private const val TRACK = "track"
+        private const val GENRE = "genre"
         private const val RANGE = "range"
         private val RANGE_KEY = Regex("(\\d+)-(\\d+)")
 
@@ -242,7 +258,8 @@ class BrowseTree(private val albums: List<Album>, val catalog: Catalog, private 
         private const val MAX_HEAD = 10
 
         /** 車の画面の上部に並ぶタブ（最大 4 つで、開ける項目だけを置ける）。 */
-        fun tabs(text: LibraryText) = listOf(BrowseItem(COMPOSERS, text.composers), BrowseItem(ALBUMS, text.albums))
+        fun tabs(text: LibraryText) =
+            listOf(BrowseItem(COMPOSERS, text.composers), BrowseItem(ALBUMS, text.albums), BrowseItem(GENRES, text.genres))
 
         /** 一覧の代わりに出す知らせ。選んでも再生しないよう、開くと空の一覧になる項目にする。 */
         fun message(text: String) = BrowseItem(MESSAGE, text)

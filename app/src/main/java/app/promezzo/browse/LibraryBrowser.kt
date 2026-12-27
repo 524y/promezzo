@@ -113,6 +113,7 @@ class LibraryBrowser(private val context: Context) {
                 when (id) {
                     BrowseTree.COMPOSERS -> drawableUri(R.drawable.ic_tab_composers)
                     BrowseTree.ALBUMS -> drawableUri(R.drawable.ic_tab_albums)
+                    BrowseTree.GENRES -> drawableUri(R.drawable.ic_tab_genres)
                     else -> artwork?.let(ArtworkProvider::uriOf)
                 },
             )

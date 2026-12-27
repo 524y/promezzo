@@ -45,7 +45,7 @@ class BrowseTreeTest {
     @Test
     fun rootHasOnlyBrowsableTabs() {
         val tabs = open()
-        assertEquals(listOf("作曲家", "アルバム"), tabs.map { it.title })
+        assertEquals(listOf("作曲家", "アルバム", "ジャンル"), tabs.map { it.title })
         assertTrue(tabs.none { it.playable })
     }
 
@@ -77,6 +77,20 @@ class BrowseTreeTest {
         assertEquals(4, tracks.size)
         assertEquals(2, tracks.map { it.group }.distinct().size)
         assertEquals(BrowseSelection.InAlbum(a, 2), tree.select(tracks[2].id))
+    }
+
+    @Test
+    fun genreOpensAlbumsWithThatKind() {
+        val mixed = album("Mixed", "セル", "Symphony No. 7, Op. 92: I. Poco sostenuto", "Egmont Overture, Op. 84")
+        val pops = album("Hits", "歌手", "Track 1", "Track 2")
+        val tree = tree(a, mixed, pops)
+        val kinds = tree.children(BrowseTree.GENRES)!!
+        assertEquals(listOf("交響曲" to "2 枚", "管弦楽曲" to "1 枚", "その他" to "1 枚"), kinds.map { it.title to it.subtitle })
+        val albums = kinds.map { kind -> tree.children(kind.id)!!.map { it.title } }
+        assertEquals(listOf(listOf(a.title, "Mixed"), listOf("Mixed"), listOf("Hits")), albums)
+        // 選んだ曲種の曲だけでなく、アルバム全体を再生キューにする
+        val track = tree.children(tree.children(kinds[1].id)!!.single().id)!![0]
+        assertEquals(BrowseSelection.InAlbum(mixed, 0), tree.select(track.id))
     }
 
     @Test

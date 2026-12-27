@@ -70,7 +70,7 @@ after the adjustment. The lower graphs show a 60-second section, and how much th
 
 ### Use it in the car (Android Auto)
 
-You can choose music by composer or album on the car's screen. First, set up your phone:
+You can choose music by composer, album or genre on the car's screen. First, set up your phone:
 
 1. Open the Android Auto settings, tap "Version", then tap the version information 10 times. Allow the developer settings when asked.
 2. Open the developer settings from the menu at the top right and turn on "Unknown sources".
