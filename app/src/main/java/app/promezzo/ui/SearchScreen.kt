@@ -99,6 +99,7 @@ fun SearchScreen(
     onAddAlbum: (Album) -> Unit,
     onPlayWork: (Performance) -> Unit,
     onAddWork: (Performance) -> Unit,
+    onOpenWorkAlbum: (Performance) -> Unit,
     onAddSong: (LibrarySearch.Song) -> Unit,
 ) {
     // 検索語が変わっても、新しい結果が出るまで前の結果を表示し続ける（入力するたびに一覧が消えないように）
@@ -134,6 +135,7 @@ fun SearchScreen(
                 onOpen = { onOpenWork(work) },
                 onPlay = onPlayWork,
                 onAdd = onAddWork,
+                onOpenAlbum = onOpenWorkAlbum,
             )
         }
         section("tracks", R.string.found_tracks, R.string.show_all_tracks, result.songs, allSongs, onShowAll = { allSongs = true }, key = { it.track.id.toString() }) { song ->

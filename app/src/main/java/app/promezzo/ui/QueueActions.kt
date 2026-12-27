@@ -27,9 +27,10 @@ import app.promezzo.R
  *
  * @param onPlay キューをクリアして先頭から再生する。null なら出さない（曲の行は、押すとその曲から再生するため）
  * @param onAdd キューの最後に追加する
+ * @param onOpenAlbum アルバムを開く。null なら出さない（アルバムの一覧や、アルバムの画面の中の行）
  */
 @Composable
-fun QueueMenu(onPlay: (() -> Unit)?, onAdd: () -> Unit) {
+fun QueueMenu(onPlay: (() -> Unit)?, onAdd: () -> Unit, onOpenAlbum: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(AppIcons.MoreVert, contentDescription = stringResource(R.string.queue_menu)) }
@@ -38,6 +39,9 @@ fun QueueMenu(onPlay: (() -> Unit)?, onAdd: () -> Unit) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.play)) }, onClick = { open = false; onPlay() })
             }
             DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, onClick = { open = false; onAdd() })
+            if (onOpenAlbum != null) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.open_album)) }, onClick = { open = false; onOpenAlbum() })
+            }
         }
     }
 }

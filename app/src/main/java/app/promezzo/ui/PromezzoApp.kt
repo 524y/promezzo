@@ -140,6 +140,8 @@ fun PromezzoApp(viewModel: MainViewModel) {
     // 演奏が 1 つだけの作品は、演奏の一覧を飛ばして楽章の一覧を開く
     fun open(work: Work) =
         open(work.performances.singleOrNull()?.let { Screen.Performance(work.key, it.id) } ?: Screen.Work(work.key))
+    // 演奏が入っているアルバムを、その演奏の位置で開く
+    fun openAlbum(performance: Performance) = open(Screen.Album(performance.album.key, performance.tracks.first().id))
     BackHandler(enabled = current != null) { back() }
 
     val resources = LocalResources.current
@@ -276,6 +278,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                     onOpen = { open(it) },
                                     onPlay = { viewModel.play(it, 0) },
                                     onAdd = { added(viewModel.addToQueue(it)) },
+                                    onOpenAlbum = { openAlbum(it) },
                                 )
                             }
                             is Screen.Work -> state.work(screen.key)?.let { work ->
@@ -285,6 +288,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                     onOpen = { open(Screen.Performance(work.key, it.id)) },
                                     onPlay = { viewModel.play(it, 0) },
                                     onAdd = { added(viewModel.addToQueue(it)) },
+                                    onOpenAlbum = { openAlbum(it) },
                                 )
                             }
                             is Screen.Performance -> state.performance(screen)?.let { performance ->
@@ -295,6 +299,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                     onPlay = { index -> viewModel.play(performance, index) },
                                     onAdd = { added(viewModel.addToQueue(performance)) },
                                     onAddTrack = { index -> added(viewModel.addToQueue(performance, index)) },
+                                    onOpenAlbum = { openAlbum(performance) },
                                 )
                             }
                             is Screen.Album -> state.album(screen.key)?.let { album ->
@@ -323,6 +328,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 onAddAlbum = { added(viewModel.addToQueue(it)) },
                                 onPlayWork = { viewModel.play(it, 0) },
                                 onAddWork = { added(viewModel.addToQueue(it)) },
+                                onOpenWorkAlbum = { openAlbum(it) },
                                 onAddSong = { added(viewModel.addToQueue(it.album, it.index)) },
                             )
                             Screen.Queue ->
@@ -457,7 +463,7 @@ private fun AlbumDetail(
     val movementNames = remember(works) { works.flatMap { p -> p.tracks.map { it.id }.zip(p.segment.movements) }.toMap() }
     // 別の画面から戻ったときは、この位置ではなく、前に表示していた位置に戻る
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = AlbumRows.scrollIndex(rows, scrollToTrackId))
-    // 検索で選んだ曲は、この画面で再生を始めるまで背景の色で示す。再生中の曲には別の印があるので付けない
+    // 検索で選んだ曲と、作曲家のタブから開いた作品の最初の曲は、この画面で再生を始めるまで背景の色で示す。再生中の曲には別の印があるので付けない
     var highlightedId by rememberSaveable { mutableStateOf(scrollToTrackId.takeIf { it != currentTrackId }) }
     fun playFrom(index: Int) {
         highlightedId = null

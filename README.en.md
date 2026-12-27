@@ -44,6 +44,7 @@ under "App languages" in Android's settings. The release notes are mainly in Jap
 ### Choose music
 
 - **Composers**: choose a composer, a work and then a recording. Different recordings of the same work are listed together.
+  To open the album that contains a recording, tap the album art or album name above its tracks, or tap "⋮" and choose "Open album".
 - **Albums**: shows the tracks of each album.
 - **Filter**: in the list of albums and the list of a composer's works, tap a button at the top to show only symphonies, concertos and so on.
   Works are sorted by their titles. Works that can't be identified, and music that isn't classical, are under "Other".

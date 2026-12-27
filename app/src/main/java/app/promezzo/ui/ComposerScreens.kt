@@ -1,13 +1,16 @@
 package app.promezzo.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -22,8 +25,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.promezzo.R
 import app.promezzo.library.ComposerWorks
 import app.promezzo.library.Performance
 import app.promezzo.library.Work
@@ -57,10 +64,11 @@ fun WorkList(
     onOpen: (Work) -> Unit,
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
+    onOpenAlbum: (Performance) -> Unit,
 ) {
     KindFilteredList(works, { setOf(it.kind) }, rememberLazyListState(), rememberSaveable { mutableStateOf(null) }) { shown ->
         items(shown, key = { it.key }) { work ->
-            WorkItem(work, work.title, analyzed, onOpen = { onOpen(work) }, onPlay = onPlay, onAdd = onAdd)
+            WorkItem(work, work.title, analyzed, onOpen = { onOpen(work) }, onPlay = onPlay, onAdd = onAdd, onOpenAlbum = onOpenAlbum)
         }
     }
 }
@@ -74,6 +82,7 @@ fun WorkItem(
     onOpen: () -> Unit,
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
+    onOpenAlbum: (Performance) -> Unit,
 ) {
     val text = libraryText()
     val first = work.performances.first()
@@ -96,7 +105,7 @@ fun WorkItem(
         },
         // 演奏が複数ある作品は、演奏の一覧で選ぶ
         trailingContent = work.performances.singleOrNull()?.let { p ->
-            { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) }
+            { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }, onOpenAlbum = { onOpenAlbum(p) }) }
         },
     ) {
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -111,6 +120,7 @@ fun PerformanceList(
     onOpen: (Performance) -> Unit,
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
+    onOpenAlbum: (Performance) -> Unit,
 ) {
     val text = libraryText()
     LazyColumn {
@@ -130,7 +140,7 @@ fun PerformanceList(
                         StatusLine(analysisLabel(p.tracks, analyzed))
                     }
                 },
-                trailingContent = { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }) },
+                trailingContent = { QueueMenu(onPlay = { onPlay(p) }, onAdd = { onAdd(p) }, onOpenAlbum = { onOpenAlbum(p) }) },
             ) {
                 Text(p.performer ?: text.unknownPerformer, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -139,7 +149,11 @@ fun PerformanceList(
     }
 }
 
-/** 演奏の楽章の一覧。楽章を押すと、その演奏の楽章だけを再生キューにして、その楽章から再生する。 */
+/**
+ * 演奏の楽章の一覧。楽章を押すと、その演奏の楽章だけを再生キューにして、その楽章から再生する。
+ *
+ * @param onOpenAlbum 演奏が入っているアルバムを開く（アルバムアートかアルバム名を押したとき）
+ */
 @Composable
 fun MovementList(
     performance: Performance,
@@ -148,27 +162,39 @@ fun MovementList(
     onPlay: (Int) -> Unit,
     onAdd: () -> Unit,
     onAddTrack: (Int) -> Unit,
+    onOpenAlbum: () -> Unit,
 ) {
     val text = libraryText()
     val first = performance.tracks.first()
     LazyColumn {
         item(key = "header") {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                AlbumArt(first.albumId, first.uri, 120.dp)
+                // アルバム名のボタンと同じ動作なので、読み上げの対象は 1 つにする
+                AlbumArt(first.albumId, first.uri, 120.dp, Modifier.clearAndSetSemantics {}.clickable(onClick = onOpenAlbum))
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(performance.segment.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     performance.segment.composer?.let { Text(it.displayName, style = MaterialTheme.typography.bodyMedium) }
                     performance.performer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
                     Text(
+                        performance.album.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clickable(onClickLabel = stringResource(R.string.open_album), role = Role.Button, onClick = onOpenAlbum)
+                            // 押せる高さを 48 dp 以上にする
+                            .heightIn(min = 48.dp)
+                            .wrapContentHeight(),
+                    )
+                    Text(
                         text.join(
-                            performance.album.title,
                             formatDuration(performance.durationMs),
                             formatSummary(performance.tracks),
                             analysisLabel(performance.tracks, analyzed),
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
