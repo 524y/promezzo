@@ -30,6 +30,9 @@ object TextNorm {
         return SYMBOLS.replace(composed, " ").replace(WHITESPACE, " ").trim()
     }
 
+    /** 「ヴ」の書き方の違いをそろえる（「ヴァイオリン」→「バイオリン」、「ドヴォルザーク」→「ドボルザーク」）。 */
+    fun unifyV(s: String): String = V_SOUND.replace(s) { V_VOWELS[it.value] ?: "ブ" }
+
     /** 2 つの文字列の編集距離（作品名の誤字の判定に使う）。 */
     fun editDistance(a: String, b: String): Int {
         if (a == b) return 0
@@ -48,6 +51,8 @@ object TextNorm {
         return prev[b.length]
     }
 
+    private val V_SOUND = Regex("ヴ[ァィェォ]?")
+    private val V_VOWELS = mapOf("ヴァ" to "バ", "ヴィ" to "ビ", "ヴェ" to "ベ", "ヴォ" to "ボ")
     private val WHITESPACE = Regex("\\s+")
     private val KATAKANA_HYPHEN = Regex("(?<=[\\u30A1-\\u30FA])[-\\u2010-\\u2015\\u2212](?=[\\u30A1-\\u30FA])")
     private val LATIN_MARKS = Regex("[\\u0300-\\u036F]")

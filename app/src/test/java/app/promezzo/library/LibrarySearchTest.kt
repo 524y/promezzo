@@ -139,11 +139,11 @@ class LibrarySearchTest {
         for (q in listOf("", "マーラーの交響曲第5番", "ベートーヴェンの交響曲第8番", "を再生して")) assertEquals(q, null, played(q))
     }
 
-    /** 作曲家のタグがなく、アルバム名に 2 人の名前があるアルバム */
+    /** 作曲家のタグがなく、アルバム名に 2 人の名前があるアルバム。作品名だけでは [FamousWorks] でも作曲家が決まらない */
     private val concertos = album(
         "Sibelius & Bruch: Violin Concertos", "London Symphony Orchestra", null,
-        "Violin Concerto in D Minor, Op.47/ 1.Allegro moderato", "Violin Concerto in D Minor, Op.47/ 2.Adagio di molto",
-        "Violin Concerto No.1 in G Minor, Op.26/ 1.Vorspiel", "Violin Concerto No.1 in G Minor, Op.26/ 2.Adagio",
+        "Violin Concerto in D Minor/ 1.Allegro moderato", "Violin Concerto in D Minor/ 2.Adagio di molto",
+        "Violin Concerto No.1/ 1.Vorspiel", "Violin Concerto No.1/ 2.Adagio",
     )
 
     @Test
@@ -160,6 +160,19 @@ class LibrarySearchTest {
         assertEquals(listOf(concertos), search.search("シベリウス").albums)
         assertEquals(2, search.search("シベリウス").works.size)
         assertEquals(4, search.search("シベリウス").songs.size)
+    }
+
+    /** 有名な作品なら、作曲家のタグがなくても、その作品だけを再生する。 */
+    @Test
+    fun findsFamousWorkWithoutComposerTag() {
+        val album = album(
+            "Violin Concertos", "London Symphony Orchestra", null,
+            "Violin Concerto in D Minor, Op.47/ 1.Allegro moderato", "Violin Concerto in D Minor, Op.47/ 2.Adagio di molto",
+            "Violin Concerto No.1 in G Minor, Op.26/ 1.Vorspiel", "Violin Concerto No.1 in G Minor, Op.26/ 2.Adagio",
+        )
+        val search = LibrarySearch(listOf(album), LibraryCatalog.build(listOf(album), Locale.JAPANESE))
+        val found = search.findPlayable("ブルッフのヴァイオリン協奏曲") as LibrarySearch.Playable.InPerformance
+        assertEquals(album.tracks.subList(2, 4), found.performance.tracks)
     }
 
     @Test

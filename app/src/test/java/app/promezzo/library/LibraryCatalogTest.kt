@@ -149,4 +149,21 @@ class LibraryCatalogTest {
         assertEquals(setOf(WorkKind.SYMPHONY, WorkKind.ORCHESTRAL), catalog.kinds(mixed))
         assertEquals(setOf(WorkKind.OTHER), catalog.kinds(unknown))
     }
+
+    /** 作曲家は作品ごとに決めるので、名前に手がかりのない楽章があっても、作品の区切りは変わらない。 */
+    @Test
+    fun infersComposerOfFamousWorkWithoutSplittingIt() {
+        val titles = listOf("Mars, the Bringer of War", "Venus, the Bringer of Peace", "Neptune, the Mystic")
+        val catalog = LibraryCatalog.build(listOf(album("The Planets", titles)), Locale.JAPANESE)
+        val works = catalog.composers.single()
+        assertEquals("ホルスト", works.composer?.displayName)
+        assertEquals(3, works.works.single().performances.single().tracks.size)
+        assertEquals(WorkKind.ORCHESTRAL, works.works.single().kind)
+    }
+
+    @Test
+    fun taggedComposerWinsOverFamousWork() {
+        val catalog = LibraryCatalog.build(listOf(album("A", listOf("Rhapsody in Blue"), composer = "Someone Else")), Locale.JAPANESE)
+        assertEquals("Someone Else", catalog.composers.single().composer?.displayName)
+    }
 }

@@ -61,7 +61,8 @@ class Catalog(
  * アルバムの一覧から [Catalog] を作る。
  *
  * - 作品は [WorkGrouping] でアルバムごとに推定し、同じ作曲家の同じ作品を別のアルバムからまとめる（[sameWork]）。
- * - 作曲家がわからない作品は、作品番号と曲種が同じ作品が、ほかのアルバムで 1 人の作曲家にだけあれば、その作曲家とする
+ * - 作曲家がわからない作品は、有名な作品なら [FamousWorks] で作曲家を決める。作品の区切りと演奏の ID は変えない。
+ * - それでもわからない作品は、作品番号と曲種が同じ作品が、ほかのアルバムで 1 人の作曲家にだけあれば、その作曲家とする
  *   （「Symphonie No. 5 c-Moll, Op. 67」をベートーヴェンの「Symphony #5 In C Minor, Op. 67」から）。
  * - 同じ録音が別のフォルダに重複して入っている場合（曲数と各曲の長さが一致）、作品の演奏の一覧には 1 つだけ出す
  *   （ハイレゾのほう、同じならタグの多いほう）。
@@ -90,7 +91,12 @@ object LibraryCatalog {
         return Catalog(composers, byAlbum, kinds)
     }
 
-    private fun inferComposers(performances: List<Performance>): List<Performance> {
+    private fun inferComposers(all: List<Performance>): List<Performance> {
+        val performances = all.map { p ->
+            if (p.segment.composer != null) return@map p
+            val entry = FamousWorks.composerOf(p.segment.title, p.segment.fromAlbumTitle)?.let(ComposerDirectory::entry) ?: return@map p
+            p.copy(segment = p.segment.copy(composer = Composer.of(entry)))
+        }
         val known = performances.filter { it.segment.composer != null }
         return performances.map { p ->
             if (p.segment.composer != null) return@map p

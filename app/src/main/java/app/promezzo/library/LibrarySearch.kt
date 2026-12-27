@@ -196,7 +196,7 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         private fun key(s: String, joinJapanese: Boolean = true): String {
             var k = KANJI_NUMBER.replace(TextNorm.fold(s)) { "第${kanjiNumber(it.groupValues[1])}" }
             k = String(CharArray(k.length) { i -> if (k[i] in 'ぁ'..'ゖ') k[i] + ('ァ' - 'ぁ') else k[i] })
-            k = V_SOUND.replace(k) { V_VOWELS[it.value] ?: "ブ" }
+            k = TextNorm.unifyV(k)
             return if (joinJapanese) JAPANESE_SPACE.replace(k, "") else k
         }
 
@@ -210,8 +210,6 @@ class LibrarySearch(albums: List<Album>, catalog: Catalog) {
         }
 
         private val KANJI_NUMBER = Regex("第([一二三四五六七八九]{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?)(?![一二三四五六七八九十])")
-        private val V_SOUND = Regex("ヴ[ァィェォ]?")
-        private val V_VOWELS = mapOf("ヴァ" to "バ", "ヴィ" to "ビ", "ヴェ" to "ベ", "ヴォ" to "ボ")
         private const val JAPANESE = "[\\u3041-\\u30FF\\u3005\\u4E00-\\u9FFF]"
         private val JAPANESE_SPACE = Regex("(?<=$JAPANESE) (?=$JAPANESE)")
 
