@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +95,7 @@ import app.promezzo.library.AudioFormatLabel
 import app.promezzo.library.Performance
 import app.promezzo.library.Track
 import app.promezzo.library.Work
+import app.promezzo.library.WorkKind
 import app.promezzo.library.showsHeadings
 
 /** 一覧の上部のタブ */
@@ -115,8 +117,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(LibraryTab.COMPOSERS) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var screens by rememberSaveable(stateSaver = ScreenStackSaver) { mutableStateOf(ScreenStack()) }
-    // 開いて戻ったときにスクロール位置を戻せるよう、タブの一覧の状態をここで持つ。開いた画面の状態は screenStates が持つ
+    // 開いて戻ったときにスクロール位置と絞り込みを戻せるよう、タブの一覧の状態をここで持つ。開いた画面の状態は screenStates が持つ
     val albumListState = rememberLazyListState()
+    val albumKind = rememberSaveable { mutableStateOf<WorkKind?>(null) }
     val composerListState = rememberLazyListState()
     val screenStates = rememberSaveableStateHolder()
 
@@ -252,7 +255,9 @@ fun PromezzoApp(viewModel: MainViewModel) {
                     when (tab) {
                         LibraryTab.ALBUMS -> AlbumList(
                             state.albums,
+                            state.catalog::kinds,
                             albumListState,
+                            albumKind,
                             analyzed,
                             onOpen = { open(Screen.Album(it.key)) },
                             onPlay = { viewModel.play(it, 0) },
@@ -375,7 +380,9 @@ private fun PermissionRequest(onGranted: () -> Unit) {
 @Composable
 private fun AlbumList(
     albums: List<Album>,
+    kindsOf: (Album) -> Set<WorkKind>,
     listState: LazyListState,
+    chosenKind: MutableState<WorkKind?>,
     analyzed: Set<String>,
     onOpen: (Album) -> Unit,
     onPlay: (Album) -> Unit,
@@ -387,8 +394,8 @@ private fun AlbumList(
         }
         return
     }
-    LazyColumn(state = listState) {
-        items(albums, key = { it.key }) { album ->
+    KindFilteredList(albums, kindsOf, listState, chosenKind) { shown ->
+        items(shown, key = { it.key }) { album ->
             AlbumItem(album, analyzed, onOpen = { onOpen(album) }, onPlay = { onPlay(album) }, onAdd = { onAdd(album) })
         }
     }

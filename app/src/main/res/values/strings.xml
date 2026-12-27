@@ -6,9 +6,21 @@
     <!-- 一覧（スマホの画面と車の画面） -->
     <string name="composers">Composers</string>
     <string name="albums">Albums</string>
+    <string name="genres">Genres</string>
     <string name="unknown_composer">Unknown composer</string>
     <string name="unknown_performer">Unknown performer</string>
     <string name="no_music">No music files found</string>
+    <!-- 曲種（一覧の絞り込みと、車の画面の「ジャンル」） -->
+    <string name="kind_symphony">Symphonies</string>
+    <string name="kind_concerto">Concertos</string>
+    <string name="kind_orchestral">Orchestral</string>
+    <string name="kind_instrumental">Solo &amp; chamber</string>
+    <string name="kind_vocal">Vocal &amp; opera</string>
+    <string name="kind_other">Other</string>
+    <plurals name="album_count">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
     <plurals name="work_count">
         <item quantity="one">%d work</item>
         <item quantity="other">%d works</item>

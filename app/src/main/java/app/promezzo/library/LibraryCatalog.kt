@@ -24,7 +24,7 @@ data class Performance(
 /** アルバムの曲の一覧に、作品の見出しを出すか。作品が 1 つで、作品名がアルバム名と同じなら出さない。 */
 fun List<Performance>.showsHeadings(): Boolean = size > 1 || singleOrNull()?.segment?.fromAlbumTitle == false
 
-data class Work(val key: String, val title: String, val composer: Composer?, val performances: List<Performance>)
+data class Work(val key: String, val title: String, val composer: Composer?, val performances: List<Performance>, val kind: WorkKind)
 
 data class ComposerWorks(val composer: Composer?, val works: List<Work>) {
     /** 一覧の項目のキー（作曲家不明は固定の文字列） */
@@ -39,11 +39,17 @@ data class ComposerWorks(val composer: Composer?, val works: List<Work>) {
  * ライブラリ全体の、作曲家 → 作品 → 演奏 の一覧。
  *
  * @param segmentsByAlbum アルバムごとの作品の区切り（アルバムのタブから再生するときも、ゲイン曲線を作品ごとに区切る）
+ * @param kindsByAlbum アルバムごとの、含まれる作品の曲種
  */
 class Catalog(
     val composers: List<ComposerWorks>,
     val segmentsByAlbum: Map<String, List<Performance>>,
+    private val kindsByAlbum: Map<String, Set<WorkKind>>,
 ) {
+    /** アルバムの曲種。複数の曲種の作品があれば、すべて含む。[WorkKind.OTHER] は、曲種のわかる作品が 1 つもないときだけ。 */
+    fun kinds(album: Album): Set<WorkKind> =
+        kindsByAlbum[album.key].orEmpty().minus(WorkKind.OTHER).ifEmpty { setOf(WorkKind.OTHER) }
+
     /** アルバムの曲ごとの作品の ID（[Performance.id]）。 */
     fun workIds(album: Album): List<String> {
         val byTrack = segmentsByAlbum[album.key].orEmpty().flatMap { p -> p.tracks.map { it.id to p.id } }.toMap()
@@ -74,13 +80,14 @@ object LibraryCatalog {
         val resolved = inferComposers(performances).map { it.copy(segment = it.segment.copy(composer = it.segment.composer?.localized(locale))) }
         val byAlbum = resolved.groupBy { it.album.key }
 
+        val kinds = mutableMapOf<String, MutableSet<WorkKind>>()
         val composers = resolved.groupBy { it.segment.composer?.key }.map { (_, list) ->
             val composer = list.first().segment.composer
-            ComposerWorks(composer, mergeWorks(list, collator, locale))
+            ComposerWorks(composer, mergeWorks(list, collator, locale) { p, kind -> kinds.getOrPut(p.album.key) { mutableSetOf() } += kind })
         }.sortedWith(
             compareBy<ComposerWorks> { it.composer == null }.thenBy(collator) { it.composer?.displayName.orEmpty() },
         )
-        return Catalog(composers, byAlbum)
+        return Catalog(composers, byAlbum, kinds)
     }
 
     private fun inferComposers(performances: List<Performance>): List<Performance> {
@@ -99,8 +106,12 @@ object LibraryCatalog {
         }
     }
 
-    /** 同じ作曲家の演奏を作品にまとめる。 */
-    private fun mergeWorks(list: List<Performance>, collator: Collator, locale: Locale): List<Work> {
+    /**
+     * 同じ作曲家の演奏を作品にまとめる。
+     *
+     * @param onKind 演奏ごとに、作品の曲種を渡す（一覧から除く重複した演奏も含む）
+     */
+    private fun mergeWorks(list: List<Performance>, collator: Collator, locale: Locale, onKind: (Performance, WorkKind) -> Unit): List<Work> {
         val groups = mutableListOf<MutableList<Performance>>()
         for (p in list) {
             val g = groups.firstOrNull { g -> g.any { sameWork(it.segment, p.segment) } }
@@ -108,12 +119,16 @@ object LibraryCatalog {
         }
         return groups.map { g ->
             val first = g.first()
+            // 名前の書き方によっては曲種がわからない（「第5番 変ホ長調」）ので、どれかの演奏でわかればその曲種にする
+            val kind = g.map { WorkKinds.classify(it.segment, it.album.title) }.firstOrNull { it != WorkKind.OTHER } ?: WorkKind.OTHER
+            g.forEach { onKind(it, kind) }
             Work(
                 // アルバムの並び順は言語で変わるので、最初の演奏ではなく、並び順によらない演奏の ID を使う
                 key = "${first.segment.composer?.key ?: ComposerWorks.UNKNOWN_KEY}|${g.minOf { it.id }}",
                 title = TitleLanguage.choose(g.map { it.segment.title }, locale),
                 composer = first.segment.composer,
                 performances = removeDuplicates(g).sortedWith(compareBy(collator) { it.performer.orEmpty() }),
+                kind = kind,
             )
         }.sortedWith(compareBy(collator) { it.title })
     }

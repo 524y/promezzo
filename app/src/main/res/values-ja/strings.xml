@@ -4,9 +4,20 @@
     <!-- 一覧（スマホの画面と車の画面） -->
     <string name="composers">作曲家</string>
     <string name="albums">アルバム</string>
+    <string name="genres">ジャンル</string>
     <string name="unknown_composer">作曲家不明</string>
     <string name="unknown_performer">演奏者不明</string>
     <string name="no_music">音楽ファイルが見つかりません</string>
+    <!-- 曲種（一覧の絞り込みと、車の画面の「ジャンル」） -->
+    <string name="kind_symphony">交響曲</string>
+    <string name="kind_concerto">協奏曲</string>
+    <string name="kind_orchestral">管弦楽曲</string>
+    <string name="kind_instrumental">器楽・室内楽</string>
+    <string name="kind_vocal">声楽・オペラ</string>
+    <string name="kind_other">その他</string>
+    <plurals name="album_count">
+        <item quantity="other">%d 枚</item>
+    </plurals>
     <plurals name="work_count">
         <item quantity="other">%d 作品</item>
     </plurals>

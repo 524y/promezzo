@@ -7,6 +7,7 @@ import app.promezzo.R
 interface LibraryText {
     val composers: String
     val albums: String
+    val genres: String
     val unknownComposer: String
     val unknownPerformer: String
     val noMusic: String
@@ -14,6 +15,8 @@ interface LibraryText {
     /** 1 行に並べる項目の区切り */
     val separator: String
 
+    fun kind(kind: WorkKind): String
+    fun albumCount(count: Int): String
     fun works(count: Int): String
     fun performances(count: Int): String
     fun tracks(count: Int): String
@@ -52,11 +55,24 @@ fun LibraryText.heading(performance: Performance): String =
 class ResourceLibraryText(private val resources: Resources) : LibraryText {
     override val composers get() = resources.getString(R.string.composers)
     override val albums get() = resources.getString(R.string.albums)
+    override val genres get() = resources.getString(R.string.genres)
     override val unknownComposer get() = resources.getString(R.string.unknown_composer)
     override val unknownPerformer get() = resources.getString(R.string.unknown_performer)
     override val noMusic get() = resources.getString(R.string.no_music)
     override val separator get() = resources.getString(R.string.separator)
 
+    override fun kind(kind: WorkKind) = resources.getString(
+        when (kind) {
+            WorkKind.SYMPHONY -> R.string.kind_symphony
+            WorkKind.CONCERTO -> R.string.kind_concerto
+            WorkKind.ORCHESTRAL -> R.string.kind_orchestral
+            WorkKind.INSTRUMENTAL -> R.string.kind_instrumental
+            WorkKind.VOCAL -> R.string.kind_vocal
+            WorkKind.OTHER -> R.string.kind_other
+        },
+    )
+
+    override fun albumCount(count: Int) = resources.getQuantityString(R.plurals.album_count, count, count)
     override fun works(count: Int) = resources.getQuantityString(R.plurals.work_count, count, count)
     override fun performances(count: Int) = resources.getQuantityString(R.plurals.performance_count, count, count)
     override fun tracks(count: Int) = resources.getQuantityString(R.plurals.track_count, count, count)

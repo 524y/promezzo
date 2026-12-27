@@ -129,4 +129,24 @@ class LibraryCatalogTest {
         assertEquals(concerto, title(Locale.JAPANESE, numberOnly, concerto))
         assertEquals(numberOnly, title(Locale.JAPANESE, numberOnly))
     }
+
+    @Test
+    fun kindIsSharedByPerformancesOfSameWork() {
+        val numbered = album("A", listOf("第4番 ト長調 Op.58 第1楽章", "第4番 ト長調 Op.58 第2楽章"), composer = "Beethoven")
+        val named = album("B", listOf("Piano Concerto No. 4, Op. 58: I. Allegro", "Piano Concerto No. 4, Op. 58: II. Andante"), composer = "Beethoven",
+            durations = listOf(500_000, 560_000))
+        val catalog = LibraryCatalog.build(listOf(numbered, named), Locale.JAPANESE)
+        assertEquals(WorkKind.CONCERTO, catalog.composers.single().works.single().kind)
+        assertEquals(setOf(WorkKind.CONCERTO), catalog.kinds(numbered))
+    }
+
+    @Test
+    fun albumHasKindsOfAllWorks() {
+        val mixed = album("A", listOf("Symphony No. 5, Op. 67: I. Allegro", "Symphony No. 5, Op. 67: II. Andante", "Egmont Overture, Op. 84", "Track 4"),
+            composer = "Beethoven")
+        val unknown = album("B", listOf("Track 1", "Track 2"))
+        val catalog = LibraryCatalog.build(listOf(mixed, unknown), Locale.JAPANESE)
+        assertEquals(setOf(WorkKind.SYMPHONY, WorkKind.ORCHESTRAL), catalog.kinds(mixed))
+        assertEquals(setOf(WorkKind.OTHER), catalog.kinds(unknown))
+    }
 }

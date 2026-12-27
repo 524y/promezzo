@@ -12,11 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,8 +58,8 @@ fun WorkList(
     onPlay: (Performance) -> Unit,
     onAdd: (Performance) -> Unit,
 ) {
-    LazyColumn {
-        items(works, key = { it.key }) { work ->
+    KindFilteredList(works, { setOf(it.kind) }, rememberLazyListState(), rememberSaveable { mutableStateOf(null) }) { shown ->
+        items(shown, key = { it.key }) { work ->
             WorkItem(work, work.title, analyzed, onOpen = { onOpen(work) }, onPlay = onPlay, onAdd = onAdd)
         }
     }

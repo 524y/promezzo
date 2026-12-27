@@ -45,6 +45,8 @@ under "App languages" in Android's settings. The release notes are mainly in Jap
 
 - **Composers**: choose a composer, a work and then a recording. Different recordings of the same work are listed together.
 - **Albums**: shows the tracks of each album.
+- **Filter**: in the list of albums and the list of a composer's works, tap a button at the top to show only symphonies, concertos and so on.
+  Works are sorted by their titles. Works that can't be identified, and music that isn't classical, are under "Other".
 - **Search** (magnifying glass): enter a title, work, composer, performer or album. Separate words with spaces to find items that contain all of them.
 
 Tap a track to play from there. To add music to the end of the queue, tap "⋮" and choose "Add to queue".
