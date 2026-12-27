@@ -82,8 +82,15 @@ jobs:
           # ベータ版（v1.2.0-beta.1 など）はプレリリースにして、「最新版」のページには正式版を表示し続ける
           prerelease=false
           case "$GITHUB_REF_NAME" in *-beta*) prerelease=true ;; esac
-          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --prerelease="$prerelease" \
-            --title "promezzo ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+          title="promezzo ${GITHUB_REF_NAME#v}"
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          # GitHub の画面でリリースを作ってタグを付けたときは、リリースがすでにあるので、APK と説明を追加する
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+            gh release edit "$GITHUB_REF_NAME" --prerelease="$prerelease" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --prerelease="$prerelease" --title "$title" --notes-file "$notes"
+          fi
 
   # PR を使わず main に直接 push するので、GitHub の「Automatically delete head branches」は動かない。代わりにここで削除する
   delete-merged-branches:
