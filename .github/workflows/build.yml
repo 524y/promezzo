@@ -92,6 +92,43 @@ jobs:
             gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --prerelease="$prerelease" --title "$title" --notes-file "$notes"
           fi
 
+  # 手動で実行したビルドを、いつも同じ URL からダウンロードできるようにする（URL は docs/development.md）。
+  # タグ test は初回に main に作成し、その後は動かさない。ビルドしたコミットは説明に書く
+  publish-test:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: publish-test
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish test build
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::error::SIGNING_KEYSTORE_BASE64 is not set."
+            exit 1
+          fi
+          gh run download "$GITHUB_RUN_ID" --name "promezzo-$GITHUB_RUN_NUMBER" --dir apk
+          mv apk/app-release.apk promezzo-test.apk
+          title="promezzo test build $GITHUB_RUN_NUMBER"
+          notes="動作確認用のビルドです。通常は[最新の正式版](https://github.com/$GITHUB_REPOSITORY/releases/latest)を使ってください。
+
+          Test build for development. Please use the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest) instead.
+
+          Commit: $GITHUB_SHA"
+          if gh release view test > /dev/null 2>&1; then
+            gh release upload test promezzo-test.apk --clobber
+            gh release edit test --prerelease --title "$title" --notes "$notes"
+          else
+            gh release create test promezzo-test.apk --prerelease --title "$title" --notes "$notes"
+          fi
+
   # PR を使わず main に直接 push するので、GitHub の「Automatically delete head branches」は動かない。代わりにここで削除する
   delete-merged-branches:
     if: github.ref == 'refs/heads/main'

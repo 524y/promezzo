@@ -16,6 +16,18 @@ JDK 21 と Android SDK が必要。SDK の場所は、環境変数 `ANDROID_HOME
 `main` に push すると GitHub Actions（Build ワークフロー）がテストと APK のビルドを実行する。
 開発中の APK は、実行結果のページの Artifacts から `promezzo-<番号>` をダウンロードし、zip 内の `app-release.apk` をインストールする。
 
+### お試し版
+
+`gh workflow run build.yml --ref <ブランチ>` で手動で実行したビルドは、プレリリース `test` にもアップロードされる（`publish-test` ジョブ）。
+スマホのブラウザで次の URL を開くと、GitHub にログインせずに最新のお試し版をダウンロードできる。
+
+<https://github.com/524y/promezzo/releases/download/test/promezzo-test.apk>
+
+- APK は実行のたびに上書きされる。ビルドの番号とコミットは、[`test` のページ](https://github.com/524y/promezzo/releases/tag/test)に表示される。
+- `main` への push では更新されない。`main` のお試し版が必要なときは、`--ref main` で実行する。
+- 公開されるので、誰でもダウンロードできる。
+- お試し版より前にビルドした正式版に戻すには、アンインストールが必要（設定と解析結果も消える）。
+
 `main` の Build が成功すると、`claude/` で始まるブランチのうち、内容がすべて `main` に入っているものを自動で削除する
 （`delete-merged-branches` ジョブ）。未反映のコミットがあるブランチは残す。
 
