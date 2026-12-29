@@ -19,11 +19,11 @@ JDK 21 と Android SDK が必要。SDK の場所は、環境変数 `ANDROID_HOME
 ### お試し版
 
 `gh workflow run build.yml --ref <ブランチ>` で手動で実行したビルドは、プレリリース `test` にもアップロードされる（`publish-test` ジョブ）。
-スマホのブラウザで次の URL を開くと、GitHub にログインせずに最新のお試し版をダウンロードできる。
+スマホのブラウザで次の URL を開くと、GitHub にログインせずに最新のお試し版をダウンロードできる。zip を展開し、中の `promezzo-test-<番号>.apk` をインストールする。
 
-<https://github.com/524y/promezzo/releases/download/test/promezzo-test.apk>
+<https://github.com/524y/promezzo/releases/download/test/promezzo-test.zip>
 
-- APK は実行のたびに上書きされる。ビルドの番号とコミットは、[`test` のページ](https://github.com/524y/promezzo/releases/tag/test)に表示される。
+- zip は実行のたびに上書きされる。APK を直接置くとブラウザが警告を出すことがあるので、zip にしている。ビルドの番号とコミットは、[`test` のページ](https://github.com/524y/promezzo/releases/tag/test)に表示される。
 - `main` への push では更新されない。`main` のお試し版が必要なときは、`--ref main` で実行する。
 - 公開されるので、誰でもダウンロードできる。
 - お試し版より前にビルドした正式版に戻すには、アンインストールが必要（設定と解析結果も消える）。
