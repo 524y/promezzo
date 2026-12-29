@@ -167,6 +167,13 @@ fun PromezzoApp(viewModel: MainViewModel) {
         }
     }
 
+    fun noBrowser() {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(resources.getString(R.string.no_browser))
+        }
+    }
+
     // 再生できなかった曲があることを知らせる。画面を見ていない間に起きることが多いので、閉じるまで表示する
     LaunchedEffect(playbackFailure) {
         val failure = playbackFailure ?: return@LaunchedEffect
@@ -217,6 +224,7 @@ fun PromezzoApp(viewModel: MainViewModel) {
                                 Icon(AppIcons.Queue, contentDescription = stringResource(R.string.queue))
                             }
                         }
+                        if (current == null) AppMenu(onNoBrowser = ::noBrowser)
                     },
                 )
                 if (loaded != null && current == null) {

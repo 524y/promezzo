@@ -25,6 +25,8 @@ promezzo can't adjust music played by other apps, such as Spotify or YouTube Mus
 3. Open the app, tap "Allow access" and allow access to your music.
 
 To update, install the new version the same way, without uninstalling the old one.
+From the next version, "View latest release" in the ⋮ menu on the first screen also opens the download page.
+"Download test build" in the same menu is for development.
 Uninstalling deletes your settings and the analysis results.
 
 The app is shown in English from version 1.2.0. If your phone is set to Japanese, you can choose English for promezzo

@@ -85,6 +85,12 @@
     <string name="open_album">Open album</string>
     <string name="current_album">Album of the current track</string>
     <string name="no_track_for_query">No music found for “%s”</string>
+    <!-- Menu on the first screen -->
+    <string name="app_menu">App menu</string>
+    <string name="download_test_build">Download test build</string>
+    <string name="view_latest_release">View latest release</string>
+    <string name="app_version">Version %1$s (%2$s)</string>
+    <string name="no_browser">No browser found</string>
 
     <!-- 音量の調整 -->
     <string name="level_button">Volume leveling: %s</string>

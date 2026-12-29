@@ -82,6 +82,12 @@
     <string name="open_album">アルバムを開く</string>
     <string name="current_album">再生中の曲のアルバム</string>
     <string name="no_track_for_query">「%s」に合う曲が見つかりません</string>
+    <!-- 最初の画面のメニュー -->
+    <string name="app_menu">アプリのメニュー</string>
+    <string name="download_test_build">お試し版をダウンロード</string>
+    <string name="view_latest_release">最新の正式版を見る</string>
+    <string name="app_version">バージョン %1$s（%2$s）</string>
+    <string name="no_browser">ブラウザが見つかりません</string>
 
     <!-- 音量の調整 -->
     <string name="level_button">音量の調整：%s</string>
